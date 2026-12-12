@@ -9,7 +9,7 @@ import LocaleUtils from 'qwc2/utils/LocaleUtils';
 import limits from '../../../shared/limits.json' with {type: 'json'};
 import {errorCode, runConversation} from './aichat/conversation.mjs';
 import {createDiagnostics} from './aichat/diagnostics.mjs';
-import {actionLabel, errorLabel, presentTurn} from './aichat/presentation';
+import {actionLabel, errorLabel, metadataNotice, presentTurn} from './aichat/presentation';
 import {createQwcCommandExecutor, zoomToObject} from './aichat/qwc';
 import {numberedLayer, selectLayer} from './aichat/tools.mjs';
 
@@ -199,6 +199,8 @@ export default function AIChatPlugin() {
                                     </div>
                                     {details?.id === layer.id ? (
                                         <div className="aichat-detail">
+                                            {details.metadata_truncated && details.title !== layer.title ? <strong>{details.title}</strong> : null}
+                                            {details.metadata_truncated ? <p>{metadataNotice(LocaleUtils, details)}</p> : null}
                                             <p>{details.description}</p>
                                             <small>{details.id}</small>
                                         </div>

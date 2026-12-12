@@ -115,26 +115,109 @@ const locale = {
     }
 };
 
+test('all eight results share the full display budget even when the long result comes last', () => {
+    const query = 'Kantonale und kommunale Schutzgebiete und Schutzobjekte aus der rechtskräftigen Nutzungsplanung';
+    const address = 'Kantonale Verwaltungsstrasse beim alten Bahnhof und Gemeindezentrum im historischen Quartier 19b, 4500 Solothurn';
+    const target = query + ' an der ' + address;
+    const dataset = 'ch.so.arp.nutzungsplanung.ueberlagernde_festlegungen.schutzgebiete_und_schutzobjekte.kommunale_bestimmungen_und_oeffentliche_hinweise.besondere_kommunale_festlegungen.rechtskraeftiger_stand';
+    const first = {
+        intent: 1,
+        target,
+        query,
+        point: {
+            label: address + ' (Adresse)',
+            easting: 2607600,
+            northing: 1228517
+        },
+        data: {
+            type: 'feature_results',
+            dataset_id: dataset,
+            numberMatched: 1,
+            numberReturned: 1,
+            partial: true,
+            features: [{properties: {typ: 'S2'}}]
+        }
+    };
+    const others = Array.from({length: 7}, (_, i) => ({
+        intent: i + 2,
+        command: {type: 'add_layer'},
+        outcome: {
+            title: 'Ebene ' + (i + 2),
+            changed: true,
+            enabled: 1,
+            total: 1
+        }
+    }));
+
+    for (const results of [[first, ...others], [...others, first]]) {
+        const {answer} = presentTurn(locale, {results});
+        const feature = [target, query, address + ' (Adresse) · LV95 2607600 / 1228517',
+            locale.tr('aichat.featuresFound', 1, 1, dataset), locale.tr('aichat.incomplete'), 'typ = S2'].join('\n');
+        const confirmations = others.map(row => locale.tr('aichat.layerShown', row.outcome.title, 1, 1));
+        const expected = results[0] === first ? [feature, ...confirmations] : [...confirmations, feature];
+        assert.ok(answer.length <= 4000);
+        assert.equal(answer, expected.join('\n'));
+    }
+});
+
 test('the displayed turn keeps subjects, failures and choices even after verbose metadata', () => {
+    const description = 'Lange Metadaten '.repeat(110);
+    const metadata = {type: 'layer_details', layer_type: 'layergroup', title: 'Gruppe',
+        id: 'test.g', description, metadata_truncated: true};
     const results = [
-        {data: {type: 'layer_details', layer_type: 'layergroup', title: 'Gruppe', id: 'test.g', description: 'Text'.repeat(1000)}},
+        ...[1, 2, 3].map(n => ({data: {...metadata, id: metadata.id + n}})),
         {target: 'Grundstück 999', data: {type: 'object_results', candidates: [], query: '999', partial: false}},
         {target: 'Testweg', data: {type: 'object_results', candidates: [], partial: true}, clarification: {message: 'Welcher Ort?'}},
         {target: 'Wasser', error: 'datasetUnavailable'},
         {target: 'Gefahr', alternative: 'Fliesstiefen', data: {type: 'layer_results', ranking_error: 'providerTimeout',
             layers: [{id: 'test.a', title: 'Tiefe'}]}},
-        {command: {type: 'add_layer'}, outcome: {title: 'Grenzen', changed: false, enabled: 1, total: 1}},
-        {command: {type: 'add_layer'}, outcome: {title: 'Gruppe', changed: true, enabled: 1, total: 2}},
+        {point: {easting: 2607600, northing: 1228517}, data: {type: 'feature_results',
+            dataset_id: 'test.data', numberReturned: 1, numberMatched: 2, partial: true, features: [{properties: {typ: 'S2'}}]}},
         {command: {type: 'remove_layer'}, error: 'mapActionFailed'}
     ];
     const {answer, presented} = presentTurn(locale, {results});
     assert.ok(answer.length <= 4000);
-    assert.match(answer, /Gruppe\ntest.g\nText.*…\nGrundstück 999\n999\nKeine passenden/);
+    assert.ok(description.length * 3 > 5000);
+    assert.equal(answer.match(/Layer-Metadaten wurden gekürzt\./g)?.length, 3);
+    assert.match(answer, /Gruppe\ntest.g1\nLayer-Metadaten wurden gekürzt\./);
+    assert.match(answer, /Grundstück 999\n999\nKeine passenden/);
     assert.match(answer, /Testweg\nErgebnis unvollständig.*\nWelcher Ort\?\nWasser\nDer Data Service/);
     assert.match(answer, /Alternativsuche nach «Fliesstiefen».*\nReihung fehlgeschlagen/);
     assert.equal(presented[0].action, 'add_layer');
-    assert.match(answer, /Grenzen» war bereits aktiv.*\n«Gruppe» .*1 von 2 Ebenen.*\nDie Kartenaktion/);
+    assert.match(answer, /LV95 2607600 \/ 1228517\n1 von 2 .*test.data.*\nErgebnis unvollständig.*\ntyp = S2/);
+    assert.match(answer, /Die Kartenaktion konnte nicht bestätigt werden\.\nDie Darstellung wurde gekürzt\.$/);
     assert.doesNotMatch(answer, /entfernt/);
+});
+
+test('under pressure a short code can fit even if the other attributes of its feature cannot', () => {
+    const summary = 'Test ' + 'Z'.repeat(190);
+    const address = '🚪'.repeat(150);
+    const question = 'Kannst du die Adresse prüfen?';
+    const message = 'Kein Treffer für «' + address + '». ' + question;
+    const pendingResults = Array.from({length: 7}, (_, i) => ({
+        target: 'Gebiet ' + (i + 1) + ' ' + 'O'.repeat(200),
+        dataset_id: summary,
+        clarification: {message}
+    }));
+    const {answer} = presentTurn(locale, {results: [...pendingResults, {
+        data: {type: 'feature_results', dataset_id: summary, numberMatched: 1, numberReturned: 1, partial: true,
+            features: [{properties: {description: 'X'.repeat(150), comment: 'Y'.repeat(150), typ: 'S2'}}]}
+    }]});
+    assert.ok(answer.length <= 4000);
+    assert.equal(answer.split(question).length - 1, 7);
+    assert.match(answer, /typ = S2/);
+    assert.match(answer, /Ergebnis unvollständig/);
+    assert.match(answer, /Darstellung wurde gekürzt/);
+    assert.doesNotMatch(answer, /[\uD800-\uDFFF]/u);
+});
+
+test('confirmed layer outcomes describe prior visibility and the actual group count', () => {
+    const command = {type: 'add_layer'};
+    const {answer} = presentTurn(locale, {results: [
+        {command, outcome: {title: 'Grenzen', changed: false, enabled: 1, total: 1}},
+        {command, outcome: {title: 'Gruppe', changed: true, enabled: 1, total: 2}}
+    ]});
+    assert.match(answer, /Grenzen» war bereits aktiv.*\n«Gruppe» .*1 von 2 Ebenen/);
 });
 
 test('point answers distinguish zero matches, incomplete attributes and invalid data without expanding codes', () => {
@@ -159,6 +242,7 @@ test('a Java-shaped reply without P1 context still displays data and executes co
     const {answer, presented} = presentTurn(locale, response);
     assert.match(answer, /Test\ntest.one\nQuelle\n«Langendorfstrasse 19b, Solothurn».*1:1000.*\n1 Layer/);
     assert.equal(presented[0].id, 'test.one');
+    assert.doesNotMatch(answer, /gekürzt/);
 });
 
 test('empty lists need explicit completeness to report no matches', () => {

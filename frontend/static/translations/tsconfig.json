@@ -6,6 +6,7 @@
   "strings": [
     "aichat.alreadyActive",
     "aichat.alternative",
+    "aichat.answerTruncated",
     "aichat.cancel",
     "aichat.centered",
     "aichat.clear",
@@ -42,6 +43,7 @@
     "aichat.loading",
     "aichat.mapExtent",
     "aichat.mapState",
+    "aichat.metadataTruncated",
     "aichat.noAttributes",
     "aichat.noFeatures",
     "aichat.noObjects",
@@ -56,6 +58,7 @@
     "aichat.results",
     "aichat.send",
     "aichat.show",
+    "aichat.visibleLayerCount",
     "aichat.visibleLayers",
     "aichat.you",
     "appmenu.items.AIChat",

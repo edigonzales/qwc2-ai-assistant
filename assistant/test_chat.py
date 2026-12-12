@@ -760,15 +760,29 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(result["data"]["type"], "layer_results")
 
     def test_chat_metadata_preserves_catalog_type_and_verified_id(self):
-        for children, kind in [([], "layer"), ([{"name": "test.child"}], "layergroup")]:
-            nodes = {"test.a": [{"name": "test.a", "title": "Test", "abstract": "Testtext", "sublayers": children}]}
-            with self.subTest(kind=kind), patch("app.get_geo", return_value=nodes):
-                args = {"id": "test.a"}
-                direct = self.api.post("/api/v1/geo", json={"name": "get_layer_details", "args": args}).json()
-                self.assertEqual(direct["type"], kind)
-                result, = self.send({"message": "Details test.a"},
-                                    model(intent("get_layer_details", "test.a", args=args))).json()["results"]
-                self.assertEqual(result["data"], {**direct, "type": "layer_details", "layer_type": kind})
+        for title, abstract, expected_title, expected_abstract, truncated in [
+            ("T" * 120, "A" * 1800, "T" * 120, "A" * 1800, False),
+            ("T" * 121, "A" * 1800, "T" * 120, "A" * 1800, True),
+            ("T" * 120, "A" * 1801, "T" * 120, "A" * 1800, True),
+            ("<b>Test</b>" + " " * 120, "<b>&amp;</b>" + " " * 1800 + "https://example.test/long", "Test", "&", False),
+            ("Test", "", "Test", "", False),
+            ("Test", None, "Test", "", False),
+        ]:
+            for children, kind in [([], "layer"), ([{"name": "test.child"}], "layergroup")]:
+                node = {"name": "test.a", "title": title, "sublayers": children}
+                if abstract is not None:
+                    node["abstract"] = abstract
+                with self.subTest(kind=kind, truncated=truncated), patch("app.get_geo", return_value={"test.a": [node]}):
+                    args = {"id": "test.a"}
+                    direct = self.api.post("/api/v1/geo", json={"name": "get_layer_details", "args": args}).json()
+                    expected = {"id": "test.a", "qwcLayerName": "test.a", "type": kind,
+                                "title": expected_title, "description": expected_abstract}
+                    if truncated:
+                        expected["metadata_truncated"] = True
+                    self.assertEqual(direct, expected)
+                    result, = self.send({"message": "Details test.a"},
+                                        model(intent("get_layer_details", "test.a", args=args))).json()["results"]
+                    self.assertEqual(result["data"], {**expected, "type": "layer_details", "layer_type": kind})
 
     def test_feature_status_keeps_dataset_point_and_partial_attributes(self):
         args = {"dataset_id": "test.data", "easting": 2607600, "northing": 1228517}

@@ -381,12 +381,17 @@ async def get_layer_details(id):
     node = next((item for item in nodes if isinstance(item, dict) and item.get("name") == id), None)
     if node is None:
         raise HTTPException(404, "layerUnknown")
-    title = geo_text(node.get("title"), 120)
+    title_limit, description_limit = 120, 1800
+    title = geo_text(node.get("title"), title_limit + 1)
     if not title:
         raise HTTPException(502, "invalidCatalog")
-    return {"id": id, "qwcLayerName": id, "title": title,
-            "type": "layergroup" if node.get("sublayers") else "layer",
-            "description": geo_text(node.get("abstract"), 1800)}
+    description = geo_text(node.get("abstract"), description_limit + 1)
+    details = {"id": id, "qwcLayerName": id, "title": title[:title_limit],
+               "type": "layergroup" if node.get("sublayers") else "layer",
+               "description": description[:description_limit]}
+    if len(title) > title_limit or len(description) > description_limit:
+        details["metadata_truncated"] = True
+    return details
 
 
 def address_fields(text):

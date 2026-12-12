@@ -38,7 +38,12 @@ export function errorLabel(LocaleUtils, code) {
     }
 }
 
-export function actionLabel(LocaleUtils, name, data) {
+function shorten(text, limit) {
+    if (text.length <= limit) return text;
+    return limit > 0 ? text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : '';
+}
+
+export function actionLabel(LocaleUtils, name, data, compact = false) {
     switch (name) {
     case 'add_layer':
         if (!data.enabled) return LocaleUtils.tr('aichat.error.mapAction');
@@ -50,96 +55,156 @@ export function actionLabel(LocaleUtils, name, data) {
     case 'zoom_to_point': return data.label ? LocaleUtils.tr('aichat.objectShown', data.label, data.scale) :
         LocaleUtils.tr('aichat.centered', data.center[0], data.center[1], data.scale);
     case 'get_map_state': {
-        const view = LocaleUtils.tr('aichat.mapState', data.theme.title, data.center.join(', '), data.crs, data.scale);
+        const title = compact ? shorten(data.theme.title, 100) : data.theme.title;
+        const view = LocaleUtils.tr('aichat.mapState', title, data.center.join(', '), data.crs, data.scale);
         return data.extent ? view + '\n' + LocaleUtils.tr('aichat.mapExtent', data.extent.map(Math.round).join(', ')) : view;
     }
-    case 'get_visible_layers': return data.total ?
-        LocaleUtils.tr('aichat.visibleLayers', data.total, data.layers.map(layer => layer.title).join(', ')) :
-        LocaleUtils.tr('aichat.noVisibleLayers');
+    case 'get_visible_layers':
+        if (!data.total) return LocaleUtils.tr('aichat.noVisibleLayers');
+        return compact ? LocaleUtils.tr('aichat.visibleLayerCount', data.total) :
+            LocaleUtils.tr('aichat.visibleLayers', data.total, data.layers.map(layer => layer.title).join(', '));
     default: return '';
     }
 }
 
-function shorten(text, limit) {
-    return text.length <= limit ? text : text.slice(0, limit - 1) + '…';
+function compactClarification(message) {
+    const limit = 220;
+    const end = message.lastIndexOf('. ') + 2;
+    // A long address in a no-match reply can precede the actual follow-up question.
+    if (message.length > limit && end > 1 && message.endsWith('?') && message.length - end < 80) {
+        const question = message.slice(end);
+        return shorten(message.slice(0, end - 2), limit - question.length - 1) + ' ' + question;
+    }
+    return shorten(message, limit);
+}
+
+export function metadataNotice(LocaleUtils, data) {
+    return data.metadata_truncated === true ? LocaleUtils.tr('aichat.metadataTruncated') : '';
+}
+
+function fitAnswer(LocaleUtils, lines) {
+    const join = entries => entries.filter(Boolean).join('\n');
+    const full = join(lines.map(line => line.text));
+    if (full.length <= limits.replyLength) return full;
+
+    const notice = LocaleUtils.tr('aichat.answerTruncated');
+    const budget = limits.replyLength - notice.length - 1;
+    const selected = lines.map(line => line.compact);
+    // Compact lines reserve the status and identity of each result.
+    let length = join(selected).length;
+    // A final bound also covers responses whose compact lines exceed the budget.
+    for (let cap = 200; length > budget; cap = Math.floor(cap * 0.8)) {
+        for (const [index, line] of selected.entries()) selected[index] = shorten(line, cap);
+        length = join(selected).length;
+    }
+    // Restore full lines where they fit. Values precede context and long descriptions.
+    const upgrades = lines.map((line, index) => ({...line, index})).sort((a, b) => a.priority - b.priority);
+    for (const {text, priority, attributes, index} of upgrades) {
+        const previous = selected[index];
+        if (text === previous) continue;
+        const occupied = previous.length + (previous ? 1 : 0);
+        const space = budget - length + occupied - 1;
+        if (space <= previous.length) continue;
+        let value = text;
+        if (text.length > space) {
+            if (attributes) {
+                value = '';
+                for (const attribute of attributes) {
+                    const separator = value ? ', ' : '';
+                    if (value.length + separator.length + attribute.length <= space) value += separator + attribute;
+                }
+            } else if (priority === 3) {
+                value = shorten(text, space);
+            } else {
+                continue;
+            }
+        }
+        if (!value) continue;
+        length += value.length + 1 - occupied;
+        selected[index] = value;
+    }
+    return join([...selected, notice]);
 }
 
 export function presentTurn(LocaleUtils, response, turn, followUp = []) {
     const nextPending = (response.pending || []).map(item => followUp.find(previous =>
         previous.goal === item.goal && previous.target === item.target && previous.query === item.query) ?? item);
-    const answers = [];
+    const lines = [];
+    const add = (text, compact = text, priority = 1, attributes) => {
+        if (text) lines.push({text, compact, priority, attributes});
+    };
     const multipleLists = response.results.filter(({data}) => data?.layers?.length || data?.candidates?.length).length > 1;
     let presented;
     let objectRows;
     let issue;
     let confirmations = 0;
-    // Reserve space for every result before descriptions and attribute lists can fill the reply.
-    const limit = Math.floor((limits.replyLength + 1) / Math.max(1, response.results.length)) - 1;
     for (const result of response.results) {
         const {intent, data, command, outcome, clarification, error, target, query, alternative, point} = result;
         const search = data?.query || query;
         const subject = multipleLists ? search || target : null;
-        const lines = [];
-        if (target && target !== data?.id && target.toLowerCase() !== search?.toLowerCase()) {
-            lines.push(shorten(target, Math.floor(limit / 5)));
-        }
-        if (search) lines.push(shorten(search, Math.floor(limit / 5)));
+        const start = lines.length;
+        const showTarget = target && target !== data?.id && target.toLowerCase() !== search?.toLowerCase();
+        if (showTarget) add(target, shorten(target, 64), 2);
+        if (search) add(search, showTarget ? '' : shorten(search, 64), 2);
         if (error) {
             issue ||= error;
-            lines.push(errorLabel(LocaleUtils, error));
+            add(errorLabel(LocaleUtils, error));
         }
         if (command && !error) {
             if (outcome) {
-                lines.push(actionLabel(LocaleUtils, command.type, outcome));
+                add(actionLabel(LocaleUtils, command.type, outcome), actionLabel(LocaleUtils, command.type, outcome, true));
                 confirmations++;
             } else {
-                lines.push(LocaleUtils.tr('aichat.error.mapAction'));
+                add(LocaleUtils.tr('aichat.error.mapAction'));
             }
         }
-        if (alternative) lines.push(LocaleUtils.tr('aichat.alternative', alternative));
+        if (alternative) add(LocaleUtils.tr('aichat.alternative', alternative), '', 2);
         if (point) {
-            const label = shorten(point.label || '', Math.floor(limit / 6));
-            lines.push([label, 'LV95 ' + point.easting + ' / ' + point.northing].filter(Boolean).join(' · '));
+            const coordinates = 'LV95 ' + point.easting + ' / ' + point.northing;
+            add([point.label, coordinates].filter(Boolean).join(' · '), coordinates, 2);
         }
-        if (result.dataset_id && data?.type !== 'feature_results') lines.push(result.dataset_id);
+        if (result.dataset_id && data?.type !== 'feature_results') add(result.dataset_id);
         if (data?.type === 'layer_results') {
             const goal = clarification?.pending?.goal;
             const action = goal === 'query_features' ? null : goal === 'remove_layer' ? goal : 'add_layer';
             const choice = goal === action ? {turn, intent} : null;
             presented = [...(presented || []), ...data.layers.map(layer => ({...layer, action, choice, subject}))];
-            if (data.ranking_error) lines.push(LocaleUtils.tr('aichat.rankingFailed'));
-            if (data.layers.length) lines.push(LocaleUtils.tr('aichat.found', data.layers.length));
-            else if (data.partial === false) lines.push(LocaleUtils.tr('aichat.noResults'));
-            else if (!data.partial) lines.push(LocaleUtils.tr('aichat.incomplete'));
+            if (data.ranking_error) add(LocaleUtils.tr('aichat.rankingFailed'));
+            if (data.layers.length) add(LocaleUtils.tr('aichat.found', data.layers.length));
+            else if (data.partial === false) add(LocaleUtils.tr('aichat.noResults'));
+            else if (!data.partial) add(LocaleUtils.tr('aichat.incomplete'));
         } else if (data?.type === 'object_results') {
             objectRows = [...(objectRows || []), ...data.candidates.map(row => ({...row, intent, subject}))];
             if (!command) {
-                if (data.candidates.length) lines.push(LocaleUtils.tr('aichat.objectsFound', data.candidates.length));
-                else if (data.partial === false) lines.push(LocaleUtils.tr('aichat.noObjects'));
-                else if (!data.partial) lines.push(LocaleUtils.tr('aichat.incomplete'));
+                if (data.candidates.length) add(LocaleUtils.tr('aichat.objectsFound', data.candidates.length));
+                else if (data.partial === false) add(LocaleUtils.tr('aichat.noObjects'));
+                else if (!data.partial) add(LocaleUtils.tr('aichat.incomplete'));
             }
         } else if (['layer_details', 'layer', 'layergroup'].includes(data?.type)) {
-            lines.push(data.title, data.id, data.description);
+            add(data.title, shorten(data.title || '', 80), 2);
+            add(data.id);
+            add(metadataNotice(LocaleUtils, data));
+            add(data.description, '', 3);
         } else if (data?.type === 'feature_results') {
             if (data.numberMatched === 0 && !data.partial) {
-                lines.push(LocaleUtils.tr('aichat.noFeatures', data.dataset_id));
+                add(LocaleUtils.tr('aichat.noFeatures', data.dataset_id));
             } else {
-                lines.push(LocaleUtils.tr('aichat.featuresFound', data.numberReturned, data.numberMatched, data.dataset_id));
+                add(LocaleUtils.tr('aichat.featuresFound', data.numberReturned, data.numberMatched, data.dataset_id));
             }
         }
-        if (data?.partial) lines.push(LocaleUtils.tr('aichat.incomplete'));
+        if (data?.partial) add(LocaleUtils.tr('aichat.incomplete'));
         if (clarification) {
-            lines.push(clarification.message);
+            add(clarification.message, compactClarification(clarification.message));
             if (clarification.pending) nextPending.push({...clarification.pending, turn});
         }
         if (data?.type === 'feature_results') {
             for (const {properties} of data.features) {
-                lines.push(Object.entries(properties || {}).map(([key, value]) => key + ' = ' + String(value)).join(', ') ||
-                    LocaleUtils.tr('aichat.noAttributes'));
+                const attributes = Object.entries(properties || {}).map(([key, value]) => key + ' = ' + String(value));
+                add(attributes.join(', ') || LocaleUtils.tr('aichat.noAttributes'), '', 0, attributes);
             }
         }
-        answers.push(shorten(lines.filter(Boolean).join('\n') || LocaleUtils.tr('aichat.error.general'), limit));
+        if (lines.length === start) add(LocaleUtils.tr('aichat.error.general'));
     }
-    const answer = answers.length ? answers.join('\n') : shorten(response.reply || '', limits.replyLength);
+    const answer = lines.length ? fitAnswer(LocaleUtils, lines) : shorten(response.reply || '', limits.replyLength);
     return {answer, presented, objectRows, nextPending, confirmations, issue};
 }
