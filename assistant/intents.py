@@ -205,10 +205,10 @@ def read_intents(declaration, chat):
                 raise ValueError("resumed query exceeds limits")
             args["query"] = query
 
-        if ("id" in args or "dataset_id" in args) and args.get("id", args.get("dataset_id")) not in {
-            word.rstrip(".:") for word in re.findall(r"[\w.:-]+", target)
-        }:
-            raise ValueError("unspecified layer or dataset ID")
+        if ident := args.get("id") or args.get("dataset_id"):
+            for text in (target, chat.message + (" " + prior.target if prior else "")):
+                if ident not in {word.rstrip(".:") for word in re.findall(r"[\w.:-]+", text)}:
+                    raise ValueError("unspecified layer or dataset ID")
         if any(key in args and not number_in_target(args[key], target) for key in ("easting", "northing", "scale")):
             raise ValueError("unspecified coordinates or scale")
         if "address" in args and not words(args["address"]) <= words(target):

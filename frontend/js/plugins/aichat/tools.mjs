@@ -1,3 +1,5 @@
+import {actionLabel} from './presentation.js';
+
 export function numberedLayer(results, number) {
     return Number.isInteger(number) && number > 0 ? results[number - 1] ?? null : null;
 }
@@ -26,4 +28,18 @@ export async function readLayerDetails(id, {signal, diagnostics, fetchImpl = fet
     signal?.throwIfAborted();
     if (!response.ok) throw new Error(typeof data?.detail === 'string' ? data.detail : 'geoUnavailable');
     return data;
+}
+
+export async function selectLayer(LocaleUtils, layer, detailsOnly, executeCommand, pending = [], options = {}) {
+    const details = await readLayerDetails(layer.id, options);
+    if (details.id !== layer.id) throw new Error('invalidGeoResponse');
+    if (detailsOnly) return {details};
+    const outcome = await executeCommand({type: layer.action, layer: details});
+    options.signal?.throwIfAborted();
+    if (layer.action === 'remove_layer' ? !outcome?.removed : !outcome?.enabled) throw new Error('mapActionFailed');
+    const choice = layer.choice;
+    return {
+        text: actionLabel(LocaleUtils, layer.action, outcome),
+        pending: choice ? pending.filter(item => item.turn !== choice.turn || item.source_intent !== choice.intent) : pending
+    };
 }

@@ -104,6 +104,11 @@ class MapReadCommand(TypedDict):
 
 class IntentResult(TypedDict):
     intent: int
+    target: NotRequired[str]
+    query: NotRequired[str]
+    alternative: NotRequired[str]
+    dataset_id: NotRequired[str]
+    point: NotRequired[dict]
     data: NotRequired[dict]
     command: NotRequired[PointCommand | ExtentCommand | LayerCommand | MapReadCommand]
     clarification: NotRequired[dict]
@@ -257,19 +262,27 @@ async def search_objects(query, filters=None, *, theme_id=None):
     if filters and not set(filters) <= set(defaults):
         raise HTTPException(400, "invalidTool")
     selected = list(dict.fromkeys(filters or defaults))
+    return await find_objects(query, selected)
+
+
+async def find_objects(query, selected):
     term = object_search_text(query, selected)
     limit = MAX_OBJECT_RESULTS
     data = await get_geo("/api/search/v2/", {"searchtext": term, "filter": ",".join(selected), "limit": limit},
                          "locationUnavailable", "invalidLocation")
-    raw, raw_counts = data.get("results"), data.get("result_counts")
+    raw, raw_counts = data.get("results"), data.get("result_counts", [])
     if not isinstance(raw, list) or not isinstance(raw_counts, list):
         raise HTTPException(502, "invalidLocation")
     counts = {}
+    partial = len(raw) > limit or "result_counts" not in data
     for row in raw_counts:
         if not isinstance(row, dict):
             raise HTTPException(502, "invalidLocation")
         source, count = row.get("dataproduct_id"), row.get("count")
-        if source in selected and source != "dataproduct" and type(count) is int:
+        if source in selected:
+            if source in counts or type(count) is not int:
+                partial = True
+                continue
             counts[source] = {"filter": source, "type": geo_text(row.get("filterword"), 50), "count": count}
 
     candidates, seen, exact = [], set(), []
@@ -277,7 +290,7 @@ async def search_objects(query, filters=None, *, theme_id=None):
     for row in raw[:limit]:
         hit = row.get("feature") if isinstance(row, dict) else None
         if not isinstance(hit, dict) or (source := hit.get("dataproduct_id")) not in selected:
-            continue
+            raise HTTPException(502, "invalidLocation")
         returned[source] += 1
         label = geo_text(hit.get("display"), 160)
         if not label:
@@ -286,10 +299,13 @@ async def search_objects(query, filters=None, *, theme_id=None):
         name_term = re.sub(rf"^{re.escape(category)}[:\s]+", "", term, flags=re.IGNORECASE) if category else term
         matches = object_exact(name_term, label, source)
         # The search service returns substrings even for a complete parcel number.
-        if label.startswith("GB-Nr:") and re.match(r"^\d+\s+", term) and not matches:
-            continue
+        if label.startswith("GB-Nr:") and not matches:
+            if re.match(r"^\d+\s+", term) or (term.isdigit() and label.split()[1:2] != [term]):
+                continue
         bbox = object_bbox(hit)
-        identity = (source, label, tuple(bbox or []))
+        if source == address_layer and bbox and bbox[:2] != bbox[2:]:
+            bbox = None
+        identity = (source, str(hit.get("feature_id", "")), label, tuple(bbox or []))
         if identity in seen:
             continue
         seen.add(identity)
@@ -297,12 +313,11 @@ async def search_objects(query, filters=None, *, theme_id=None):
         candidates.append({"ref": ref, "label": label, "filter": source,
                            "type": category, "bbox": bbox})
         if matches:
-            exact.append((ref if bbox is not None else None, name_term))
+            exact.append(ref if bbox is not None else None)
     # Some facets report -1 when the limit prevents an exact count.
-    partial = len(raw) > limit or any(counts.get(source, {}).get("count", 0) != amount
-                                      for source, amount in returned.items())
-    zoom_ref, proof_term = exact[0] if len(exact) == 1 and not partial else (None, term)
-    return {"query": proof_term, "candidates": candidates, "counts": list(counts.values()), "partial": partial,
+    partial |= any(counts.get(source, {}).get("count", 0) != amount for source, amount in returned.items())
+    zoom_ref = exact[0] if len(exact) == 1 and not partial else None
+    return {"query": term, "candidates": candidates, "counts": list(counts.values()), "partial": partial,
             "zoom_ref": zoom_ref}
 
 
@@ -310,32 +325,40 @@ async def search_layers(query):
     term = query.strip()
     data = await get_geo(search_path, {"searchtext": f"Karte: {term}", "limit": 10},
                          "catalogUnavailable", "invalidCatalog")
-    if not isinstance(data.get("results"), list):
+    raw = data.get("results")
+    if not isinstance(raw, list) or not all(isinstance(row, dict) for row in raw):
         raise HTTPException(502, "invalidCatalog")
-
+    counts = data.get("result_counts", [])
+    if not isinstance(counts, list) or not all(isinstance(row, dict) for row in counts):
+        raise HTTPException(502, "invalidCatalog")
+    totals = [row.get("count") for row in counts if row.get("dataproduct_id") == "foreground"]
+    partial = bool(totals and (type(totals[0]) is not int or totals != [len(raw)]))
     roots, children = [], []
-    pending = [(row.get("dataproduct"), "") for row in data["results"] if isinstance(row, dict)]
+    pending = [(row.get("dataproduct"), "") for row in raw]
     words = re.findall(r"\w+", term.casefold())
     for row, parent in pending:
         if not isinstance(row, dict):
-            continue
-        ident, title = row.get("dataproduct_id"), geo_text(row.get("display"), 120)
+            raise HTTPException(502, "invalidCatalog")
+        ident, title = row.get("dataproduct_id"), geo_text(row.get("display"), 121)
         if not valid(ident, CATALOG_ID) or not title:
-            continue
-        entry = {"id": ident, "title": title}
+            raise HTTPException(502, "invalidCatalog")
+        partial |= len(title) > 120
+        entry = {"id": ident, "title": title[:120]}
         if parent:
             relevance = sum(word in f"{title} {ident}".casefold() for word in words)
             if relevance:
                 children.append((relevance, {**entry, "themeTitle": parent}))
         else:
             roots.append(entry)
-        if isinstance(row.get("sublayers"), list):
-            pending.extend((child, title) for child in row["sublayers"])
+        if row.get("sublayers") is not None:
+            if not isinstance(row["sublayers"], list):
+                raise HTTPException(502, "invalidCatalog")
+            pending.extend((child, entry["title"]) for child in row["sublayers"])
 
     layers = {}
     for entry in roots + [entry for _, entry in sorted(children, key=lambda item: -item[0])]:
         layers.setdefault(entry["id"], entry)
-    return {"layers": list(layers.values())[:LAYERS_PER_SEARCH]}
+    return {"layers": list(layers.values())[:LAYERS_PER_SEARCH], "partial": partial or len(layers) > LAYERS_PER_SEARCH}
 
 
 async def get_layer_details(id):
@@ -362,30 +385,19 @@ def address_fields(text):
 
 
 async def resolve_location(address):
-    requested = address_fields(address)
-    if requested is None:
-        raise HTTPException(400, "invalidLocation")
-    searchtext = " ".join(part for part in requested if part)
-    data = await get_geo(search_path, {"searchtext": searchtext, "filter": address_layer, "limit": 10},
-                         "locationUnavailable", "invalidLocation")
-    if not isinstance(data.get("results"), list):
-        raise HTTPException(502, "invalidLocation")
-    candidates = {}
-    for row in data["results"]:
-        hit = row.get("feature") if isinstance(row, dict) else None
-        if not isinstance(hit, dict) or hit.get("dataproduct_id") != address_layer:
+    if not address_fields(address):
+        return {"status": "ambiguous", "candidates": [], "partial": False}
+    data = await find_objects(address, [address_layer])
+    candidates = []
+    for row in data["candidates"]:
+        if data["zoom_ref"] and row["ref"] != data["zoom_ref"]:
             continue
-        label = geo_text(hit.get("display"), 160)
-        actual = address_fields(label.removesuffix(" (Adresse)"))
-        if not actual or not all(not part or part == actual[i] for i, part in enumerate(requested)):
-            continue
-        bbox = hit.get("bbox")
-        if (hit.get("srid") != "EPSG:2056" or not isinstance(bbox, list) or len(bbox) != 4
-                or bbox[:2] != bbox[2:] or not valid(bbox[0], EASTING) or not valid(bbox[1], NORTHING)):
-            raise HTTPException(502, "invalidLocation")
-        candidates[(*bbox[:2], label)] = {"label": label, "easting": bbox[0], "northing": bbox[1]}
-    status = "resolved" if len(candidates) == 1 else "ambiguous" if candidates else "not_found"
-    return {"status": status, "candidates": list(candidates.values())[:5]}
+        if bbox := row["bbox"]:
+            candidates.append({"label": row["label"], "easting": bbox[0], "northing": bbox[1]})
+    if data["zoom_ref"]:
+        return {"status": "resolved", "candidates": candidates}
+    status = "ambiguous" if data["partial"] or data["candidates"] else "not_found"
+    return {"status": status, "candidates": candidates[:5], "partial": data["partial"]}
 
 
 async def query_features(dataset_id, easting, northing):
@@ -398,18 +410,23 @@ async def query_features(dataset_id, easting, northing):
     raw_features = data.get("features")
     number_matched = data.get("numberMatched")
     if (data.get("type") != "FeatureCollection" or not isinstance(raw_features, list)
-            or type(number_matched) is not int or number_matched < len(raw_features)):
+            or type(number_matched) is not int or number_matched < len(raw_features)
+            or ("numberReturned" in data and (type(data["numberReturned"]) is not int
+                                               or data["numberReturned"] != len(raw_features)))):
         raise HTTPException(502, "invalidData")
     features = []
+    partial = number_matched > min(len(raw_features), limit)
     for feature in raw_features[:limit]:
         if not isinstance(feature, dict) or not isinstance(feature.get("properties"), dict):
             raise HTTPException(502, "invalidData")
         properties = {}
         for key, value in feature["properties"].items():
+            partial |= len(key) > 64
             key = geo_text(key, 64)
             if not key:
                 continue
             if isinstance(value, str):
+                partial |= len(value) > 150
                 value = geo_text(value, 150)
                 if not value:
                     continue
@@ -418,9 +435,10 @@ async def query_features(dataset_id, easting, northing):
             properties.setdefault(key, value)
             if len(properties) >= 12:
                 break
+        partial |= not properties or len(properties) < len(feature["properties"])
         features.append({"properties": properties})
     return {"dataset_id": dataset_id, "features": features, "numberMatched": number_matched,
-            "numberReturned": len(features), "partial": number_matched > len(features)}
+            "numberReturned": len(features), "partial": partial}
 
 
 geo_tools = {"search_layers": search_layers, "search_objects": search_objects, "get_layer_details": get_layer_details,
@@ -611,14 +629,46 @@ async def object_result(request, payload, result, intent):
                              "label": match["label"]}
 
 
-async def layer_candidates(request, goal, query, alternative):
-    layers = (await chat_lookup(request, "search_layers", query=query))["layers"]
-    if not layers and alternative and alternative != query:
-        layers = (await chat_lookup(request, "search_layers", query=alternative))["layers"]
-        return await rank_layers(request, goal, query, layers) if layers else []
-    if len(layers) > 1:
-        return await rank_layers(request, goal, query, layers)
-    return layers
+async def layer_candidates(request, result, intent):
+    goal, args = intent["goal"], intent["args"]
+    query, alternative = args["query"], args.get("alternative")
+    data = await chat_lookup(request, "search_layers", query=query)
+    if not data["layers"] and not data["partial"] and alternative and alternative != query:
+        result["alternative"] = alternative
+        data = await chat_lookup(request, "search_layers", query=alternative)
+    layers = data["layers"]
+    search = goal == "present_layer_results"
+    # A ranking may order a choice, but cannot remove competing targets.
+    if len(layers) > 1 or (layers and "alternative" in result):
+        try:
+            ranked = await rank_layers(request, goal, query, layers)
+        except HTTPException as exc:
+            data["ranking_error"] = exc.detail
+        except asyncio.CancelledError:
+            # The overall turn deadline can expire before the provider timeout.
+            result["data"] = {"type": "layer_results", **data, "ranking_error": "chatTimeout"}
+            if not search:
+                clarify(result, intent, "Bitte präzisiere die Auswahl.")
+            raise
+        else:
+            if search:
+                data["partial"] |= len(ranked) < len(layers)
+                data["layers"] = ranked
+            else:
+                data["layers"] = ranked + [layer for layer in layers if layer not in ranked]
+    if not search and not data["partial"] and "ranking_error" not in data:
+        term = " ".join(query.casefold().split())
+        target = re.sub(r"^(?:layer|karte|ebene) ", "", object_words(intent["target"]))
+        exact = [layer for layer in layers if layer["title"].casefold() == term]
+        if len(exact) == 1 and (goal == "query_features" or object_words(term) == target):
+            return exact[0]["id"]
+
+    result["data"] = {"type": "layer_results", **data}
+    if not search:
+        message = ("Bitte nenne die Datensatz-ID und den gewünschten Punkt." if goal == "query_features"
+                   else "Welchen Kartenlayer meinst du?")
+        clarify(result, intent, message)
+    return None
 
 
 async def layer_result(request, payload, result, intent):
@@ -628,37 +678,34 @@ async def layer_result(request, payload, result, intent):
     else:
         layer_id = args.get("dataset_id") if goal == "query_features" else args.get("id")
     if not layer_id:
-        if not (query := args.get("query")):
+        if not args.get("query"):
             clarify(result, intent, "Welchen Kartenlayer meinst du?")
             return
-        layers = await layer_candidates(request, goal, query, args.get("alternative"))
-        if goal == "present_layer_results" or len(layers) != 1:
-            if goal != "query_features":
-                result["data"] = {"type": "layer_results", "layers": layers}
-            if goal != "present_layer_results":
-                message = ("Welchen der gefundenen Kartenlayer meinst du?" if layers else
-                           "Ich finde keinen passenden Kartenlayer. Wie heisst der gesuchte Layer?")
-                if goal == "query_features" and layers:
-                    message = "Welchen Datensatz meinst du? " + ", ".join(layer["title"] for layer in layers)
-                clarify(result, intent, message)
+        layer_id = await layer_candidates(request, result, intent)
+        if not layer_id:
             return
-        layer_id = layers[0]["id"]
 
     if goal == "query_features":
+        result["dataset_id"] = layer_id
         if address := args.get("address"):
             location = await chat_lookup(request, "resolve_location", address=address)
             if location["status"] != "resolved":
                 labels = ", ".join(candidate["label"] for candidate in location["candidates"])
                 message = ("Welche dieser Adressen meinst du? " + labels if labels else
                            "Ich finde diese Adresse nicht eindeutig. Kannst du Strasse, Hausnummer und Ort angeben?")
+                if location["status"] == "not_found":
+                    message = f"Kein Treffer für «{address}». Kannst du die Adresse prüfen?"
+                elif location["partial"]:
+                    message = "Adresssuche unvollständig. " + message
                 clarify(result, intent, message)
                 return
             point = location["candidates"][0]
         elif "easting" in args and "northing" in args:
-            point = args
+            point = {"easting": args["easting"], "northing": args["northing"]}
         else:
             clarify(result, intent, "Für welche Adresse oder welche LV95-Koordinaten soll ich die Daten abfragen?")
             return
+        result["point"] = point
         data = await chat_lookup(request, "query_features", dataset_id=layer_id,
                                  easting=point["easting"], northing=point["northing"])
         result["data"] = {"type": "feature_results", **data}
@@ -666,14 +713,18 @@ async def layer_result(request, payload, result, intent):
 
     details = await chat_lookup(request, "get_layer_details", id=layer_id)
     if goal == "get_layer_details":
-        result["data"] = {"type": "layer_details", **details}
+        result["data"] = {**details, "layer_type": details["type"], "type": "layer_details"}
     else:
         result["command"] = {"type": goal, "layer": details}
 
 
 async def run_intent(request, payload, index, intent, deadline):
-    result: IntentResult = {"intent": index}
     goal, args = intent["goal"], intent["args"]
+    result: IntentResult = {"intent": index}
+    if intent["target"]:
+        result["target"] = intent["target"]
+    if "query" in args:
+        result["query"] = args["query"]
     try:
         async with asyncio.timeout_at(deadline):
             if goal in {"get_map_state", "get_visible_layers"}:
@@ -698,21 +749,22 @@ async def run_intent(request, payload, index, intent, deadline):
 
 
 def limit_layer_results(results):
-    lists = [result["data"] for result in results if result.get("data", {}).get("type") == "layer_results"]
-    if len(lists) < 2:
-        return
-    ranked = [data["layers"] for data in lists]
-    for data in lists:
+    lists = [(result["intent"] if "clarification" in result else None, result["data"])
+             for result in results if result.get("data", {}).get("type") == "layer_results"]
+    ranked = [data["layers"] for _, data in lists]
+    for _, data in lists:
         data["layers"] = []
     seen = set()
     # Take one result from each search before using more of a broad topic's list.
     for row in zip_longest(*ranked):
-        for data, layer in zip(lists, row):
-            if layer and layer["id"] not in seen:
+        for (choice, data), layer in zip(lists, row):
+            if not layer:
+                continue
+            if len(seen) == MAX_LAYER_RESULTS or (choice, layer["id"]) in seen:
+                data["partial"] = True
+            else:
                 data["layers"].append(layer)
-                seen.add(layer["id"])
-                if len(seen) == MAX_LAYER_RESULTS:
-                    return
+                seen.add((choice, layer["id"]))
 
 
 @app.post("/api/v1/chat")
@@ -745,7 +797,7 @@ async def chat(request: Request):
     results = []
     for index, intent in enumerate(intents, 1):
         if asyncio.get_running_loop().time() >= deadline:
-            results.append({"intent": index, "error": "chatTimeout"})
+            results.append({"intent": index, "target": intent["target"], "error": "chatTimeout"})
         else:
             results.append(await run_intent(request, payload, index, intent, deadline))
     limit_layer_results(results)

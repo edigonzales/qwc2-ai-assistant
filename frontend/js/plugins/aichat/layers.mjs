@@ -68,6 +68,7 @@ export function mapLayers(store, {roles, addThemeSublayer, changeLayerProperty, 
             while (current.length) {
                 const {layer, path} = current[0];
                 store.dispatch(removeLayer(layer.id, path));
+                checkTheme(signal);
                 const next = matches(names);
                 if (next.length >= current.length) throw new Error('mapActionFailed');
                 current = next;
@@ -78,10 +79,13 @@ export function mapLayers(store, {roles, addThemeSublayer, changeLayerProperty, 
         const present = new Set(current.map(({node}) => node.name));
         const changed = present.size < names.size || current.some(item => !item.visible);
         for (const {layer, path, visible} of current) {
+            checkTheme(signal);
             if (!visible) store.dispatch(changeLayerProperty(layer.id, 'visibility', true, path, 'both'));
         }
+        checkTheme(signal);
         const missing = missingNodes(nodes, present);
         if (missing.length) store.dispatch(addThemeSublayer({sublayers: missing}));
+        checkTheme(signal);
         const enabled = new Set(matches(names).filter(item => item.visible).map(({node}) => node.name));
         if (!enabled.size) throw new Error('mapActionFailed');
         return {id: entry.id, title: entry.title, changed, enabled: enabled.size, total: names.size};

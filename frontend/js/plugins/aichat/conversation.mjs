@@ -42,15 +42,22 @@ export async function runConversation({message, history, lastResults, pending = 
     checkTheme();
 
     const results = [];
+    let stopped;
     for (const record of json.results) {
         const result = {...record, outcome: null};
-        if (record.command) {
+        if (record.command && stopped) {
+            result.error = stopped;
+        } else if (record.command && !record.error) {
             const commandStart = performance.now();
             try {
-                result.outcome = await executeCommand(record.command);
+                checkTheme();
+                const outcome = await executeCommand(record.command);
+                checkTheme();
+                result.outcome = outcome;
             } catch (error) {
                 signal?.throwIfAborted();
                 result.error = errorCode(error, 'mapActionFailed');
+                if (result.error === 'themeChanged') stopped = result.error;
             }
             diagnostics.record('map.command', {command: record.command.type, intent: record.intent,
                 duration_ms: performance.now() - commandStart, error: result.error});
