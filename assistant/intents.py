@@ -23,6 +23,7 @@ GOALS = tuple(GOAL_ARGUMENTS)
 LAYER_GOALS = {"add_layer", "remove_layer", "get_layer_details"}
 OBJECT_GOALS = {"search_objects", "zoom_to_result"}
 MAP_READS = {"get_map_state", "get_visible_layers"}
+POINT_ARGUMENTS = {"address", "easting", "northing"}
 LAYER_NUMBERS = (
     ("eins|one|first", "erst"), ("zwei|two|second", "zweit"), ("drei|three|third", "dritt"),
     ("vier|four|fourth", "viert"), ("fünf|five|fifth", "fünft"), ("sechs|six|sixth", "sechst"),
@@ -197,7 +198,7 @@ def dataset_numbers(text):
 def feature_resume(chat, index, target, args):
     text, message = object_words(target), object_words(chat.message)
     pool = [(number, item) for number, item in enumerate(chat.pending, 1) if item.goal == "query_features"]
-    point_args = args.keys() & {"address", "easting", "northing"}
+    point_args = args.keys() & POINT_ARGUMENTS
     titles = [(number, candidate, object_words(candidate.title)) for number, item in pool
               if "dataset_id" not in args and not (item.args.get("dataset_id") and point_args)
               for candidate in item.candidates if contains_phrase(message, object_words(candidate.title))]
@@ -293,6 +294,9 @@ def read_intents(declaration, chat):
             raise ValueError("unspecified coordinates or scale")
         if "address" in args and not words(args["address"]) <= words(target):
             raise ValueError("unspecified address")
+        if prior and goal == "query_features" and prior.args.get("dataset_id") and args.keys() & POINT_ARGUMENTS:
+            # A model restating the topic while filling the point does not change the selected dataset.
+            args.pop("query", None)
         if query := args.get("query"):
             query_words, target_words = words(query), words(target)
             if goal in OBJECT_GOALS:

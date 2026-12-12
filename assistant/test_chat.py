@@ -175,7 +175,7 @@ class ChatTests(unittest.TestCase):
             geo.assert_not_called()
             answer = "Die erste, " + address
             self.send({"message": answer, "pending": [chosen]},
-                      model(intent("query_features", answer, resume=1, args={"address": address})))
+                      model(intent("query_features", answer, resume=1, args={"address": address, "query": "Testort"})))
             self.assert_feature_call(geo, FEATURE_IDS[1], PLACES[address])
 
             target = "Fachwerte an " + address
