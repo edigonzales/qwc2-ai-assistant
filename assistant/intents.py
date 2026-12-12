@@ -25,7 +25,7 @@ OBJECT_GOALS = {"search_objects", "zoom_to_result"}
 MAP_READS = {"get_map_state", "get_visible_layers"}
 POINT_ARGUMENTS = {"address", "easting", "northing"}
 ADDRESS_PARTS = re.compile(r"(.+?)\s+(\d+[a-z]?)(?:\s+(?:in\s+)?(?:(\d{4})(?:\s+|$))?(.*))?", re.IGNORECASE)
-CORRECTION_WORDS = {"statt", "stattdessen", "anstatt", "anstelle", "sondern", "korrigiere", "ersetze"}
+CORRECTION = re.compile(r"\b(?:statt|stattdessen|anstatt|anstelle|sondern|korrigiere|ersetze|wechsle)\b")
 LAYER_NUMBERS = (
     ("eins|one|first", "erst"), ("zwei|two|second", "zweit"), ("drei|three|third", "dritt"),
     ("vier|four|fourth", "viert"), ("fünf|five|fifth", "fünft"), ("sechs|six|sixth", "sechst"),
@@ -239,27 +239,28 @@ def feature_topic_question(prior, args, target, message, single_intent):
     original = object_words(prior.args.get("query", ""))
     proposed = object_words(args.get("query", ""))
     text, target_text = object_words(message), object_words(target)
-    rejects_original = any(re.search(r"\b(?:statt|anstelle von|nicht) " + re.escape(topic) + r"\b", text)
+    context = text if single_intent else target_text
+    rejects_original = any(re.search(r"\b(?:statt|anstelle von|nicht) " + re.escape(topic) + r"\b", context)
                            for topic in (original, object_words(selected)) if topic)
-    address_words = words(args.get("address", "")) | words(prior.args.get("address", ""))
-    coordinates = " ".join(str(args[key]) for key in ("easting", "northing") if key in args)
-    place_context = address_words | words(coordinates) | words(
-        "nein bitte doch nur jetzt nun diesmal weiter neu adresse ort punkt datensatz an am in auf bei für von der den dem die lv95 ost nord")
-    correction = words(text) & CORRECTION_WORDS
+    correction = CORRECTION.search(context)
     if not point_change and not (rejects_original or correction):
         return False
-    # Preserve an existing selection only when the point reply accounts for its substantive words.
-    context = text if single_intent or correction else target_text
-    for unchanged in (original, object_words(selected)):
-        if unchanged:
-            context = re.sub(r"\b" + re.escape(unchanged) + r"\b", " ", context)
-    relevant = words(context)
-    extra = {word for word in relevant - CORRECTION_WORDS - place_context if any(letter.isalpha() for letter in word)}
-    ordinal = len(extra) == 1 and dataset_numbers(next(iter(extra)))
-    explicit_change = rejects_original or bool(extra and not ordinal)
+    explicit_change = rejects_original
+    if correction and not explicit_change:
+        # A correction can be about the place alone. For «stattdessen», its object follows the marker.
+        if correction[0] not in {"statt", "anstatt", "anstelle"}:
+            context = context[correction.end():]
+        for unchanged in (original, object_words(selected)):
+            if unchanged:
+                context = re.sub(r"\b" + re.escape(unchanged) + r"\b", " ", context)
+        address_words = words(args.get("address", "")) | words(prior.args.get("address", ""))
+        connectors = words("ja nein danke bitte ok okay gern doch nur jetzt nun neu adresse ort punkt datensatz "
+                           "an am in auf bei für von der den dem die lv95 ost nord")
+        extra = {word for word in words(CORRECTION.sub(" ", context)) - address_words - connectors if not word.isdecimal()}
+        explicit_change = bool(extra and not (len(extra) == 1 and dataset_numbers(next(iter(extra)))))
     from_place = proposed and words(proposed) <= words(args.get("address", ""))
     if proposed and proposed != original and not from_place:
-        if contains_phrase(target_text, proposed) and contains_phrase(text, proposed) and correction & words(target_text):
+        if contains_phrase(target_text, proposed) and contains_phrase(text, proposed) and CORRECTION.search(target_text):
             args.pop("dataset_id", None)
             return False
     elif not explicit_change:
