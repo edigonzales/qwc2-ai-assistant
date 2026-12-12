@@ -2,7 +2,23 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {mapLayers} from '../js/plugins/aichat/layers.mjs';
-import {numberedLayer, readLayerDetails} from '../js/plugins/aichat/tools.mjs';
+import {numberedLayer, readLayerDetails, readObjectGeometry} from '../js/plugins/aichat/tools.mjs';
+
+test('street highlighting matches the exact published search field, not the numeric GeoJSON id', async() => {
+    const street = {filter: 'ch.so.agi.gebaeudeadressen.strassenachse_suche',
+        id_field_name: 'id', feature_id: 'Solothurn.Langendorfstrasse'};
+    const geometry = {type: 'MultiLineString', coordinates: [[[2605792, 1229045], [2605964, 1229638]]]};
+    const feature = {id: 17763391, properties: {id: street.feature_id}, geometry};
+    const options = {fetchImpl: async url => {
+        const request = new URL(url, 'http://localhost');
+        assert.equal(request.pathname, '/api/data/v1/' + street.filter + '/');
+        assert.deepEqual(JSON.parse(request.searchParams.get('filter')), [['id', '=', street.feature_id]]);
+        return Response.json({crs: {properties: {name: 'urn:ogc:def:crs:EPSG::2056'}}, features: [feature]});
+    }};
+    assert.deepEqual(await readObjectGeometry(street, options), geometry);
+    feature.properties.id = 'Oberdorf.Langendorfstrasse';
+    assert.equal(await readObjectGeometry(street, options), null);
+});
 
 test('a direct catalog click reads the selected layer from the fixed endpoint', async() => {
     const layers = [{id: 'layer.one'}, {id: 'layer.two'}];

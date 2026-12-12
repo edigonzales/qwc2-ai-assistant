@@ -51,12 +51,13 @@ an den Chat-Endpunkt. FastAPI setzt die Abfrage mit den gespeicherten Angaben fo
    für diese Adresse lautet:
 
    ```json
-   {"type":"zoom_to_point","coordinates":[2605899,1229278],"crs":"EPSG:2056","target_scale":1000,"label":"Langendorfstrasse 19b, 4500 Solothurn (Adresse)"}
+   {"type":"zoom_to_point","coordinates":[2605899,1229278],"crs":"EPSG:2056","target_scale":1000,"label":"Langendorfstrasse 19b, 4500 Solothurn (Adresse)","object_ref":"73dc0ddf2ff04de38048ab87d8fba721"}
    ```
 
 4. Der Browser prüft, ob das ursprüngliche Kartenthema weiterhin aktiv und
-   die Karte bereit ist. QWC2 zentriert die Karte. Der Chat zeigt den
-   tatsächlich erreichten Kartenstand.
+   die Karte bereit ist. QWC2 zentriert die Karte und markiert den Treffer.
+   `object_ref` verweist auf die `ref` des Treffers in derselben Antwort und
+   wird bei jeder Suche neu vergeben. Der Chat zeigt den tatsächlich erreichten Kartenstand.
 
 Bei mehreren unabhängigen Aufträgen erhält der Browser ein Ergebnis je
 Auftrag. Ein eindeutiger Auftrag kann bereits ausgeführt werden, während bei
@@ -131,6 +132,14 @@ zoomt QWC2 bei vollständig ausgewertetem, eindeutigem Treffer auf ca. 1:1000
 für Adressen oder auf den ganzen Suchausschnitt für Grundstücke. Bei mehreren
 Treffern oder einer gekürzten Liste kannst du einen Eintrag direkt auswählen
 oder den Befehl mit Ort, Objektart oder Grundbuchkreis präzisieren.
+
+Mit FastAPI markieren sowohl der automatische Zoom als auch **Anzeigen** den
+gewählten Treffer wie in der QWC2-Suche. Der Browser lädt dazu die Geometrie
+dieses Objekts vom kantonalen Data Service. Punkte erhalten einen beschrifteten
+Tropfen, Flächen und Linien zusätzlich eine Hervorhebung. Ist die Geometrie
+nicht verfügbar, bleibt der Tropfen am Suchzentrum. Eine reine Trefferliste
+lässt die Karte unverändert.
+
 In FastAPI bleiben Thema, Ort und angebotene Kandidaten einer offenen
 Fachabfrage über Zwischenfragen hinweg erhalten. Antworte mit dem angebotenen
 Titel, einer eindeutigen Nummer oder ergänze den fehlenden Ort. Für eine

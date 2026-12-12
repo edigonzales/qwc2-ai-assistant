@@ -1,10 +1,15 @@
-import {addThemeSublayer, changeLayerProperty, LayerRole, removeLayer} from 'qwc2/actions/layers';
+import {addLayerFeatures, addThemeSublayer, changeLayerProperty, LayerRole, removeLayer} from 'qwc2/actions/layers';
 import {zoomToExtent, zoomToPoint} from 'qwc2/actions/map';
+import {setCurrentSearchResult} from 'qwc2/actions/search';
+import ConfigUtils from 'qwc2/utils/ConfigUtils';
 import CoordinatesUtils from 'qwc2/utils/CoordinatesUtils';
 import MapUtils from 'qwc2/utils/MapUtils';
+import {UrlParams} from 'qwc2/utils/PermaLinkUtils';
+import VectorLayerUtils from 'qwc2/utils/VectorLayerUtils';
 
 import {themeLayerRestorer} from '../../themeLayerRestorer';
 import {mapLayers} from './layers.mjs';
+import {readObjectGeometry} from './tools.mjs';
 
 function restore(name, theme, signal) {
     return new Promise((resolve, reject) => {
@@ -57,12 +62,45 @@ function zoomView(store, {coordinates, target_scale: targetScale, bbox, crs, lab
     return {label, center: CoordinatesUtils.reproject(next.center, next.projection, crs), scale: Math.round(scale)};
 }
 
-export function zoomToObject(store, {bbox, label}) {
+export function zoomToObject(store, object, command) {
+    const {bbox, label} = object;
     const [west, south, east, north] = bbox;
-    const {theme} = store.getState();
+    const {theme, map} = store.getState();
     if (!theme?.current || theme.switching) throw new Error('mapNotReady');
+    const crs = 'EPSG:2056';
     const location = west === east && south === north ? {coordinates: [west, south], target_scale: 1000} : {bbox};
-    return zoomView(store, {...location, crs: 'EPSG:2056', label});
+    const outcome = zoomView(store, command || {...location, crs, label});
+    const [x, y] = outcome.center;
+    const options = ConfigUtils.getPluginConfig('TopBar').cfg?.searchOptions || {};
+    const layer = {id: 'searchselection', role: LayerRole.SELECTION};
+    const marker = {
+        type: 'Feature', id: 'searchmarker', styleName: 'marker',
+        geometry: {type: 'Point', coordinates: CoordinatesUtils.reproject([x, y], crs, map.projection)},
+        properties: options.hideResultLabels ? {} : {label}
+    };
+    store.dispatch(addLayerFeatures(layer, [marker], true));
+    store.dispatch(setCurrentSearchResult({
+        id: object.feature_id, dataproduct_id: object.filter, id_field_name: object.id_field_name, text: label, x, y, bbox, crs
+    }));
+    UrlParams.updateParams({hp: undefined, hf: undefined, st: undefined});
+
+    // A confirmed selection outlives the chat request. Refine only the marker still on the map.
+    const selection = () => store.getState().layers.flat.find(entry => entry.id === layer.id)?.features;
+    const initial = selection();
+    readObjectGeometry(object).catch(() => null).then(geometry => {
+        if (!geometry || store.getState().theme !== theme || !initial || selection() !== initial) return;
+        const projected = VectorLayerUtils.reprojectGeometry(geometry, crs, map.projection);
+        const point = geometry.type === 'Point';
+        const showMarker = options.showHighlightMarker !== false;
+        const feature = {
+            type: 'Feature', geometry: projected, styleName: point && showMarker ? 'marker' : 'default',
+            styleOptions: options.highlightStyle || {}
+        };
+        const features = !point && showMarker ? [marker, feature] :
+            [{...feature, id: marker.id, properties: marker.properties}];
+        store.dispatch(addLayerFeatures(layer, features, true));
+    });
+    return outcome;
 }
 
 export function createQwcCommandExecutor(store, signal) {
@@ -71,7 +109,7 @@ export function createQwcCommandExecutor(store, signal) {
     });
     let boundsBeforeZoom;
 
-    return function executeCommand(command) {
+    return function executeCommand(command, data) {
         layers.checkTheme(signal);
         switch (command.type) {
         case 'add_layer': return layers.addLayer(command.layer, signal);
@@ -93,7 +131,10 @@ export function createQwcCommandExecutor(store, signal) {
         case 'zoom_to_point':
         case 'zoom_to_extent': {
             const bounds = store.getState().map.bbox?.bounds;
-            const outcome = zoomView(store, command);
+            const object = command.object_ref && data?.type === 'object_results' &&
+                data.candidates.find(row => row.ref === command.object_ref);
+            if (command.object_ref && !object) throw new Error('invalidGeoResponse');
+            const outcome = object ? zoomToObject(store, object, command) : zoomView(store, command);
             boundsBeforeZoom = bounds;
             return outcome;
         }

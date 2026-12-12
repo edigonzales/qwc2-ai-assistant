@@ -477,21 +477,26 @@ class ChatTests(unittest.TestCase):
         parcel = object_filters[3]
         hits = [object_hit(parcel, "GB-Nr: 1123 - Messen (Liegenschaft)"),
                 object_hit(parcel, "GB-Nr: 123 - Messen (Liegenschaft)")]
+        hits[1]["feature"].update(id_field_name="t_id", feature_id="455619809")
         body = {"results": hits, "result_counts": [{"dataproduct_id": parcel, "count": 2}]}
         args = {"name": "search_objects", "theme_id": "test", "args": {"query": "123 Messen", "filters": [parcel]}}
         with patch("app.object_filters", return_value=[parcel]), patch("app.get_geo", return_value=body):
             result = self.api.post("/api/v1/geo", json=args).json()
             self.assertEqual(len(result["candidates"]), 1)
             self.assertEqual(result["zoom_ref"], result["candidates"][0]["ref"])
+            self.assertEqual(result["candidates"][0]["feature_id"], "455619809")
+            self.assertEqual(result["candidates"][0]["id_field_name"], "t_id")
             body["result_counts"][0]["count"] = -1
             self.assertIsNone(self.api.post("/api/v1/geo", json=args).json()["zoom_ref"])
             hits.append(object_hit(parcel, "GB-Nr: 123 - Brunnenthal [Messen] (Liegenschaft)"))
+            hits[-1]["feature"].update(id_field_name="t_id,other", feature_id=123)
             body["result_counts"][0]["count"] = 3
             self.assertIsNone(self.api.post("/api/v1/geo", json=args).json()["zoom_ref"])
             args["args"]["query"] = "123 Brunnenthal Messen"
             result = self.api.post("/api/v1/geo", json=args).json()
             self.assertEqual(len(result["candidates"]), 1)
             self.assertIsNotNone(result["zoom_ref"])
+            self.assertNotIn("feature_id", result["candidates"][0])
             hits[-1]["feature"]["bbox"] = [2607700, 1228517, 2607600, 1228518]
             result = self.api.post("/api/v1/geo", json=args).json()
             self.assertIsNone(result["candidates"][0]["bbox"])
@@ -590,6 +595,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(result["intent"], 1)
         command = result["command"]
         self.assertEqual(command["type"], "zoom_to_point")
+        self.assertEqual(command["object_ref"], result["data"]["candidates"][0]["ref"])
         self.assertEqual(command["coordinates"], point)
         self.assertEqual(command["crs"], "EPSG:2056")
         self.assertEqual(command["target_scale"], 1000)
@@ -680,6 +686,7 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             resumed, = response.json()["results"]
             self.assertEqual(resumed["command"]["type"], "zoom_to_extent")
+            self.assertEqual(resumed["command"]["object_ref"], resumed["data"]["candidates"][0]["ref"])
             self.assertEqual(resumed["command"]["bbox"], extent)
             self.assertEqual(resumed["pending_id"], pending["id"])
             self.assertEqual(response.json()["pending"][0]["waiting_for"], "map")

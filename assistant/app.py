@@ -103,6 +103,7 @@ class PointCommand(TypedDict):
     crs: Literal["EPSG:2056"]
     target_scale: NotRequired[float]
     label: NotRequired[str]
+    object_ref: NotRequired[str]
 
 
 class ExtentCommand(TypedDict):
@@ -110,6 +111,7 @@ class ExtentCommand(TypedDict):
     bbox: list[float]
     crs: Literal["EPSG:2056"]
     label: str
+    object_ref: str
 
 
 class LayerCommand(TypedDict):
@@ -336,8 +338,14 @@ async def find_objects(query, selected):
             continue
         seen.add(identity)
         ref = uuid4().hex
-        candidates.append({"ref": ref, "label": label, "filter": source,
-                           "type": category, "bbox": bbox})
+        candidate = {"ref": ref, "label": label, "filter": source, "type": category, "bbox": bbox}
+        field, value = hit.get("id_field_name"), hit.get("feature_id")
+        # Street identifiers can contain place names, spaces and punctuation.
+        valid_id = (type(value) is int and abs(value) < 2**53) or (
+            isinstance(value, str) and len(value) <= 256 and value.strip() and value.isprintable())
+        if valid_id and isinstance(field, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", field):
+            candidate.update(id_field_name=field, feature_id=value)
+        candidates.append(candidate)
         if matches:
             exact.append(ref if bbox is not None else None)
     # Some facets report -1 when the limit prevents an exact count.
@@ -649,12 +657,11 @@ async def object_result(request, payload, result, intent):
         clarify(result, message)
         return
     bbox = match["bbox"]
+    target = {"crs": "EPSG:2056", "label": match["label"], "object_ref": match["ref"]}
     if bbox[:2] == bbox[2:]:
-        result["command"] = {"type": "zoom_to_point", "coordinates": bbox[:2], "crs": "EPSG:2056",
-                             "target_scale": 1000, "label": match["label"]}
+        result["command"] = {"type": "zoom_to_point", "coordinates": bbox[:2], "target_scale": 1000, **target}
     else:
-        result["command"] = {"type": "zoom_to_extent", "bbox": bbox, "crs": "EPSG:2056",
-                             "label": match["label"]}
+        result["command"] = {"type": "zoom_to_extent", "bbox": bbox, **target}
 
 
 async def layer_candidates(request, result, intent):

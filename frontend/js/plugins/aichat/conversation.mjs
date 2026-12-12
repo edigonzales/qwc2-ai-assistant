@@ -71,7 +71,7 @@ export async function runConversation({message, selection, history, lastResults,
                 try {
                     signal?.throwIfAborted();
                     checkTheme();
-                    const outcome = await executeCommand(command);
+                    const outcome = await executeCommand(command, result.data);
                     signal?.throwIfAborted();
                     checkTheme();
                     if (!outcome || (command.type === 'add_layer' && !outcome.enabled) ||
