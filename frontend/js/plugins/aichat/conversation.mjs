@@ -9,7 +9,7 @@ export function stopConversation(active, discard = false) {
     const controller = active.current;
     if (discard) active.current = null;
     controller?.abort();
-    active.current = null;
+    if (active.current === controller) active.current = null;
 }
 
 export async function runConversation({message, selection, history, lastResults, pending = [], themeId, executeCommand, signal,
