@@ -150,6 +150,89 @@ class ChatTests(unittest.TestCase):
                 self.assertNotIn("command", result)
                 self.assert_feature_call(geo, FEATURE_IDS[1], PLACES[address])
 
+    def test_feature_topic_correction_keeps_the_new_address_and_reopens_dataset_selection(self):
+        new_address = "Ufergasse 2 Testort"
+        pending = {"id": "b" * 32, "goal": "query_features", "target": "Grundwasser an der Aareweg 1",
+                   "args": {"query": "Grundwasser", "dataset_id": "fixture.fach.grundwasser", "address": "Aareweg 1"},
+                   "waiting_for": "point", "candidates": []}
+        text = "Statt Grundwasser frage Bauzonen an der Ufergasse 2 in Testort ab"
+        declaration = model(intent("query_features", text, resume=1, args={"query": "Bauzonen", "address": new_address}))
+        def catalog(path, params, *errors):
+            if params.get("searchtext") == "Karte: Bauzonen":
+                return layer_search([layer_hit("fixture.fach.bauzonen", "Bauzonen Karte")])
+            return feature_geo(path, params, *errors)
+
+        with patch("app.get_geo", side_effect=catalog) as geo:
+            response = self.send({"message": text, "pending": [pending]}, declaration)
+            self.assertEqual(response.status_code, 200)
+            result, = response.json()["results"]
+            self.assertEqual([request.args[0:2] for request in geo.call_args_list],
+                             [("/api/search/v2/fts/", {"searchtext": "Karte: Bauzonen", "limit": 10})])
+            self.assertIn("clarification", result)
+            waiting, = response.json()["pending"]
+            self.assertEqual((waiting["id"], waiting["waiting_for"]), (pending["id"], "dataset"))
+            self.assertEqual(waiting["args"], {"address": new_address, "query": "Bauzonen"})
+        with patch("app.get_geo", side_effect=feature_geo) as geo:
+            response = self.send({"selection": {"list_id": waiting["list_id"], "candidate_id": "fixture.fach.bauzonen"},
+                                  "pending": [waiting]})
+            self.assertEqual(response.json()["pending"], [])
+            self.assert_feature_call(geo, "fixture.fach.bauzonen", PLACES[new_address])
+        for message, query in [(text, None), ("Bauzonen an der " + new_address, "Bauzonen"),
+                               (new_address, "Bauzonen")]:
+            args = {"address": new_address, **({"query": query} if query else {})}
+            with self.subTest(message=message, query=query), patch("app.get_geo", side_effect=catalog) as geo:
+                response = self.send({"message": message, "pending": [pending]},
+                                     model(intent("query_features", message, args=args, resume=1)))
+                self.assertEqual(response.status_code, 200)
+                result, = response.json()["results"]
+                self.assertIn("clarification", result)
+                waiting, = response.json()["pending"]
+                self.assertEqual((waiting["id"], waiting["waiting_for"]), (pending["id"], "dataset"))
+                self.assertEqual(waiting["args"], {"address": new_address})
+                geo.assert_not_called()
+
+    def test_feature_short_place_extends_only_its_own_saved_address(self):
+        address = "Hauptstrasse 1 Solothurn"
+        point = [2607000, 1228000]
+        pending = {"id": "a" * 32, "goal": "query_features", "target": "Fachdaten an der Hauptstrasse 1",
+                   "args": {"query": "Grundwasser", "dataset_id": "fixture.fach.a", "address": "Hauptstrasse 1"},
+                   "waiting_for": "point", "candidates": []}
+        other = {**pending, "id": "c" * 32, "target": "Bauzonen an der Fremdstrasse 2",
+                 "args": {"query": "Bauzonen", "address": "Fremdstrasse 2 Bern"}}
+        history = [{"user": "Nebenweg 5 Bern", "assistant": "Nebenweg 5 Bern"}]
+
+        def geo(path, params, *errors):
+            if params.get("searchtext") == address.lower():
+                return {"results": [object_hit(address_layer, address + " (Adresse)", point + point)],
+                        "result_counts": [{"dataproduct_id": address_layer, "count": 1, "filterword": "Adresse"}]}
+            return feature_geo(path, params, *errors)
+
+        for declared in ("Solothurn", address):
+            with self.subTest(declared=declared), patch("app.get_geo", side_effect=geo) as upstream:
+                response = self.send({"message": "Solothurn", "pending": [pending]}, model(
+                    intent("query_features", "Solothurn", resume=1, args={"address": declared, "query": "Grundwasser"})))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["pending"], [])
+                self.assertEqual(upstream.call_args_list[0].args[1]["searchtext"], address.lower())
+                self.assert_feature_call(upstream, "fixture.fach.a", point)
+        for declared in ("Hauptstrasse 1 Solothurn Bern", "Fremdstrasse 2 Solothurn", "Nebenweg 5 Solothurn"):
+            with self.subTest(declared=declared), patch("app.get_geo", side_effect=geo) as upstream:
+                text = "Für Grundwasser in Solothurn"
+                response = self.send({"message": text, "pending": [pending, other], "history": history}, model(
+                    intent("query_features", text, resume=1, args={"address": declared})))
+                self.assertEqual((response.status_code, response.json()), (502, {"detail": "invalidModelResponse"}))
+                upstream.assert_not_called()
+        with patch("app.get_geo", side_effect=geo) as upstream:
+            text = "Für Grundwasser in Solothurn"
+            response = self.send({"message": text, "pending": [pending, other]}, model(
+                intent("query_features", text, resume=1, args={"address": address})))
+            self.assertEqual(response.json()["pending"], [other])
+            self.assert_feature_call(upstream, "fixture.fach.a", point)
+        with patch("app.get_geo", side_effect=geo):
+            response = self.send({"message": "Dort", "pending": [pending]}, model(
+                intent("query_features", "Dort", resume=1, args={"address": "Dort"})))
+            self.assertEqual(response.json()["pending"], [pending])
+
     def test_feature_point_and_dataset_can_be_completed_in_either_order(self):
         address = next(iter(PLACES))
         with patch("app.get_geo", side_effect=feature_geo) as geo:
@@ -192,7 +275,7 @@ class ChatTests(unittest.TestCase):
         ident = FEATURE_IDS[0]
         open_message = ident + " an der Aareweg 1"
         for text, args, wanted in [
-            (new_address, {"address": new_address}, PLACES[new_address]),
+            ("Nein, stattdessen Ufergasse 2 in Testort", {"address": new_address}, PLACES[new_address]),
             ("LV95 2607850 1228800", {"easting": 2607850, "northing": 1228800}, [2607850, 1228800]),
         ]:
             with self.subTest(text=text), patch("app.get_geo", side_effect=feature_geo) as geo:
@@ -200,10 +283,14 @@ class ChatTests(unittest.TestCase):
                     args={"dataset_id": ident, "address": "Aareweg 1"}))).json()
                 point, = opened["pending"]
                 self.assertEqual(point["waiting_for"], "point")
+                if "address" in args:
+                    point["args"].update(easting=PLACES[address][0], northing=PLACES[address][1])
                 geo.reset_mock()
                 done = self.send({"message": text, "pending": [point]},
                                  model(intent("query_features", text, args=args, resume=1))).json()
                 self.assertEqual(done["pending"], [])
+                if "address" in args:
+                    self.assertEqual(geo.call_args_list[0].args[1]["searchtext"], new_address.lower())
                 self.assert_feature_call(geo, ident, wanted)
         with patch("app.get_geo", side_effect=feature_geo) as geo:
             opened = self.open_features("")

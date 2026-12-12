@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {runConversation} from '../js/plugins/aichat/conversation.mjs';
+import {runConversation, stopConversation, submitConversation} from '../js/plugins/aichat/conversation.mjs';
 import {pendingLayerLists, presentTurn} from '../js/plugins/aichat/presentation.js';
 import {selectLayer} from '../js/plugins/aichat/tools.mjs';
 import de from '../static/translations/de-CH.json' with {type: 'json'};
@@ -114,6 +114,79 @@ const locale = {
             .replace(/\{(\d+)\}/g, (_, i) => args[i]);
     }
 };
+
+test('the chat submit and cancel handlers close only the commands confirmed before stopping', async() => {
+    for (const stop of ['complete', 'cancel', 'discard']) {
+        const pending = ['a', 'b'].map(letter => ({
+            id: letter.repeat(32), goal: 'add_layer', target: letter, args: {id: 'fixture.' + letter}, waiting_for: 'map'
+        }));
+        const commands = pending.map(item => ({type: 'add_layer', layer: {title: item.target, id: item.args.id}}));
+        const remaining = {...pending[1], args: {...pending[1].args, query: 'Ergänzter Testlayer'}};
+        const active = {current: new AbortController()};
+        const started = [];
+        const published = [];
+        let release;
+        let snapshot = pending;
+        const waiting = new Promise(ready => {
+            release = ready;
+        });
+        let secondStarted;
+        const atSecond = new Promise(ready => {
+            secondStarted = ready;
+        });
+        const operation = submitConversation(active, active.current, {
+            ...options, pending, checkTheme() {},
+            fetchImpl: async() => Response.json({
+                pending: [pending[0], remaining],
+                results: [...commands.map((command, index) => ({intent: index + 1, command, pending_id: pending[index].id})),
+                    {intent: 3, command: {type: 'get_visible_layers'}}]
+            }),
+            async executeCommand(command) {
+                started.push(command.layer?.title || command.type);
+                if (command.layer?.title === 'b') {
+                    secondStarted();
+                    await waiting;
+                }
+                return command.layer ? {title: command.layer.title, enabled: 1, total: 1} : {total: 0, layers: []};
+            }
+        }, response => {
+            const turn = presentTurn(locale, response, 1, snapshot);
+            snapshot = turn.nextPending;
+            published.push(turn);
+        });
+
+        await atSecond;
+        if (stop !== 'complete') stopConversation(active, stop === 'discard');
+        if (stop === 'cancel') {
+            assert.equal(published[0].confirmations, 1);
+            assert.match(published[0].answer, /«a» ist in der Karte aktiv/);
+            assert.doesNotMatch(published[0].answer, /«b» ist in der Karte aktiv/);
+            active.current = new AbortController();
+            await submitConversation(active, active.current, {
+                ...options, pending: snapshot, checkTheme() {},
+                async fetchImpl(url, request) {
+                    assert.deepEqual(JSON.parse(request.body).pending, [remaining]);
+                    return Response.json({results: [], pending: [], reply: 'Neuer Turn'});
+                }
+            }, response => {
+                snapshot = response.pending;
+                published.push(response);
+            });
+        }
+        release();
+        await operation;
+        assert.deepEqual(started, stop === 'complete' ? ['a', 'b', 'get_visible_layers'] : ['a', 'b']);
+        if (stop === 'complete') {
+            assert.equal(published.length, 1);
+            assert.deepEqual(snapshot, []);
+        } else if (stop === 'discard') {
+            assert.deepEqual(published, []);
+        } else {
+            assert.equal(published.length, 2);
+            assert.deepEqual(snapshot, []);
+        }
+    }
+});
 
 test('pending dataset views keep their list and address through details and unrelated catalog results', async() => {
     const candidate = {id: 'fixture.shared', title: 'Testgewässer'};

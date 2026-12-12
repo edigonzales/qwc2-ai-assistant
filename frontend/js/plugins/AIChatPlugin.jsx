@@ -7,7 +7,7 @@ import Spinner from 'qwc2/components/widgets/Spinner';
 import LocaleUtils from 'qwc2/utils/LocaleUtils';
 
 import limits from '../../../shared/limits.json' with {type: 'json'};
-import {errorCode, runConversation} from './aichat/conversation.mjs';
+import {errorCode, stopConversation, submitConversation} from './aichat/conversation.mjs';
 import {createDiagnostics} from './aichat/diagnostics.mjs';
 import {actionLabel, errorLabel, metadataNotice, pendingLayerLists, presentTurn} from './aichat/presentation';
 import {createQwcCommandExecutor, zoomToObject} from './aichat/qwc';
@@ -23,7 +23,8 @@ export default function AIChatPlugin() {
     const scroll = useRef(null);
     const latest = useRef(null);
     const nextMessage = useRef(0);
-    const [pendingIntents, setPendingIntents] = useState(null);
+    // A confirmed partial turn updates the request snapshot synchronously on cancellation.
+    const pendingIntents = useRef(null);
     const [input, setInput] = useState('');
     const [turns, setTurns] = useState([]);
     const [layerResults, setLayerResults] = useState(null);
@@ -35,11 +36,10 @@ export default function AIChatPlugin() {
     const [error, setError] = useState(null);
     const [details, setDetails] = useState(null);
     const [notice, setNotice] = useState(null);
-    const openLists = pendingLayerLists(pendingIntents?.theme === theme ? pendingIntents.items : []);
+    const openLists = pendingLayerLists(pendingIntents.current?.theme === theme ? pendingIntents.current.items : []);
 
-    const cancel = useCallback(() => {
-        active.current?.abort();
-        active.current = null;
+    const cancel = useCallback((discard = false) => {
+        stopConversation(active, discard);
         setPending('');
         setBusy(false);
     }, []);
@@ -51,8 +51,8 @@ export default function AIChatPlugin() {
             const changed = next.current !== previous.current || (next.switching && !previous.switching);
             previous = next;
             if (changed) {
-                cancel();
-                setPendingIntents(null);
+                cancel(true);
+                pendingIntents.current = null;
                 setLayerResults(null);
                 setObjectResults(null);
                 setObjectNotice(null);
@@ -62,7 +62,7 @@ export default function AIChatPlugin() {
         });
         return () => {
             unsubscribe();
-            active.current?.abort();
+            stopConversation(active, true);
         };
     }, [store, cancel]);
     useEffect(() => {
@@ -72,8 +72,8 @@ export default function AIChatPlugin() {
     }, [pending, turns, layerResults, objectResults]);
 
     function clear() {
-        cancel();
-        setPendingIntents(null);
+        cancel(true);
+        pendingIntents.current = null;
         setTurns([]);
         setLayerResults(null);
         setObjectResults(null);
@@ -91,7 +91,7 @@ export default function AIChatPlugin() {
             setError({code: 'mapNotReady'});
             return;
         }
-        const followUp = pendingIntents?.theme === turnTheme ? pendingIntents.items : [];
+        const followUp = pendingIntents.current?.theme === turnTheme ? pendingIntents.current.items : [];
         if (selection && !followUp.some(item => item.list_id === selection.list_id &&
             item.candidates.some(row => row.id === selection.candidate_id))) {
             setError({code: 'invalidSelection'});
@@ -115,25 +115,24 @@ export default function AIChatPlugin() {
                 const current = store.getState().theme;
                 if (current.current !== turnTheme || current.switching) throw new Error('themeChanged');
             };
-            const response = await runConversation({
+            await submitConversation(active, controller, {
                 message, selection, history, lastResults: results, themeId: turnTheme?.id,
-                executeCommand, signal: controller.signal, diagnostics, pending: followUp, checkTheme
-            });
-            controller.signal.throwIfAborted();
-            checkTheme();
-            const {answer, presented, objectRows, nextPending, confirmations, issue} =
-                presentTurn(LocaleUtils, response, turnKey, followUp);
-            setPendingIntents({theme: turnTheme, items: nextPending});
-            const turn = {user: message, assistant: answer, key: turnKey};
-            setTurns(previous => [...previous, turn].slice(-limits.historyTurns));
-            if (presented) {
-                setLayerResults({theme: turnTheme, rows: presented});
-                setDetails(null);
-            }
-            if (objectRows) setObjectResults({theme: turnTheme, turn: turnKey, rows: objectRows});
-            diagnostics.record('chat.display', {
-                display: confirmations ? 'map_confirmation' : issue ? 'error' : presented || objectRows ? 'results' : 'text',
-                result_count: presented?.length, confirmations, error: issue
+                executeCommand, diagnostics, pending: followUp, checkTheme
+            }, response => {
+                const {answer, presented, objectRows, nextPending, confirmations, issue} =
+                    presentTurn(LocaleUtils, response, turnKey, followUp);
+                pendingIntents.current = {theme: turnTheme, items: nextPending};
+                const turn = {user: message, assistant: answer, key: turnKey};
+                setTurns(previous => [...previous, turn].slice(-limits.historyTurns));
+                if (presented) {
+                    setLayerResults({theme: turnTheme, rows: presented});
+                    setDetails(null);
+                }
+                if (objectRows) setObjectResults({theme: turnTheme, turn: turnKey, rows: objectRows});
+                diagnostics.record('chat.display', {
+                    display: confirmations ? 'map_confirmation' : issue ? 'error' : presented || objectRows ? 'results' : 'text',
+                    result_count: presented?.length, confirmations, error: issue
+                });
             });
         } catch (err) {
             diagnostics.record('chat.display', {display: controller.signal.aborted ? 'aborted' : 'error',
@@ -153,11 +152,12 @@ export default function AIChatPlugin() {
         setObjectNotice(null);
         try {
             const result = zoomToObject(store, object);
-            setPendingIntents(previous => previous?.theme === objectResults.theme ? {
-                ...previous,
-                items: previous.items.filter(item => object.pendingId ? item.id !== object.pendingId :
-                    item.turn !== objectResults.turn || item.source_intent !== object.intent)
-            } : previous);
+            const previous = pendingIntents.current;
+            if (previous?.theme === objectResults.theme) {
+                pendingIntents.current = {...previous, items: previous.items.filter(item =>
+                    object.pendingId ? item.id !== object.pendingId :
+                        item.turn !== objectResults.turn || item.source_intent !== object.intent)};
+            }
             setObjectNotice({ref: object.ref, text: actionLabel(LocaleUtils, 'zoom_to_point', result)});
         } catch (err) {
             setError({code: errorCode(err, 'toolFailed')});
@@ -181,7 +181,7 @@ export default function AIChatPlugin() {
         const start = performance.now();
         try {
             const executeCommand = createQwcCommandExecutor(store, controller.signal);
-            const selected = await selectLayer(LocaleUtils, layer, detailsOnly, executeCommand, pendingIntents?.items,
+            const selected = await selectLayer(LocaleUtils, layer, detailsOnly, executeCommand, pendingIntents.current?.items,
                 {signal: controller.signal, diagnostics});
             controller.signal.throwIfAborted();
             if (theme !== store.getState().theme.current) throw new Error('themeChanged');
@@ -189,7 +189,7 @@ export default function AIChatPlugin() {
                 setDetails({key, data: selected.details});
             } else {
                 setNotice(selected.text);
-                if (pendingIntents?.theme === theme) setPendingIntents({theme, items: selected.pending});
+                if (pendingIntents.current?.theme === theme) pendingIntents.current = {theme, items: selected.pending};
             }
             diagnostics.record('result.action', {tool: name, duration_ms: performance.now() - start, map_confirmed: !detailsOnly});
         } catch (err) {
@@ -243,7 +243,7 @@ export default function AIChatPlugin() {
     }
 
     return (
-        <SideBar icon="catalog" id="AIChat" minWidth="min(18em, 100vw)" onHide={cancel} side="right"
+        <SideBar icon="catalog" id="AIChat" minWidth="min(18em, 100vw)" onHide={() => cancel()} side="right"
             title={LocaleUtils.tr('appmenu.items.AIChat')} width="min(26em, 100vw)">
             <div className="aichat" lang={locale} role="body">
                 <div aria-live="polite" className="aichat-scroll" ref={scroll} role="log">
@@ -292,7 +292,7 @@ export default function AIChatPlugin() {
                     </InputContainer>
                     <div className="aichat-buttons">
                         <button className="button" disabled={busy || !input.trim()} type="submit">{LocaleUtils.tr('aichat.send')}</button>
-                        {busy ? <button className="button" onClick={cancel} type="button">{LocaleUtils.tr('aichat.cancel')}</button> : null}
+                        {busy ? <button className="button" onClick={() => cancel()} type="button">{LocaleUtils.tr('aichat.cancel')}</button> : null}
                         <button className="button" onClick={clear} type="button">{LocaleUtils.tr('aichat.clear')}</button>
                     </div>
                 </form>

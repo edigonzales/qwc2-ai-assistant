@@ -24,6 +24,7 @@ LAYER_GOALS = {"add_layer", "remove_layer", "get_layer_details"}
 OBJECT_GOALS = {"search_objects", "zoom_to_result"}
 MAP_READS = {"get_map_state", "get_visible_layers"}
 POINT_ARGUMENTS = {"address", "easting", "northing"}
+ADDRESS_PARTS = re.compile(r"(.+?)\s+(\d+[a-z]?)(?:\s+(?:in\s+)?(?:(\d{4})(?:\s+|$))?(.*))?", re.IGNORECASE)
 LAYER_NUMBERS = (
     ("eins|one|first", "erst"), ("zwei|two|second", "zweit"), ("drei|three|third", "dritt"),
     ("vier|four|fourth", "viert"), ("fünf|five|fifth", "fünft"), ("sechs|six|sixth", "sechst"),
@@ -90,9 +91,12 @@ Für einen angebotenen Datensatztitel oder dessen Nummer setze target auf die Au
 der aktuellen Bitte, einschliesslich des ausdrücklich bezeichneten Auftrags, und lass args dafür weg.
 Beispiel: «den zweiten für Klosterplatz 1 Solothurn» ergibt
 {"goal":"query_features","target":"den zweiten für Klosterplatz 1 Solothurn","resume":1}.
-Für «Langendorfstrasse 19b in Solothurn» als fehlenden Ort setze args.address und resume,
-ohne alte Titel, IDs oder Adressen zu wiederholen. Bei «nochmals» setze resume ohne args.
-Wenn ein gewählter Datensatz auf den Ort wartet, ist die Ortsangabe keine neue Datensatzauswahl.
+Für «Langendorfstrasse 19b in Solothurn» als fehlenden Ort setze args.address und resume.
+«Solothurn» ergänzt eine gespeicherte Strasse mit Hausnummer. Gib dafür nur «Solothurn» an.
+Bei einer ausdrücklich neuen Adresse verwende nur die neue Adresse. Bei «nochmals» setze resume ohne args.
+Eine reine Ortsangabe übernimmt den Datensatz. Bei «Statt Grundwasser frage Bauzonen an der
+Ufergasse 2 in Testort ab» gib mit resume query «Bauzonen» und address «Ufergasse 2 Testort» an.
+target enthält dabei auch die ausdrückliche Korrektur.
 Wenn mehrere offene Aufträge plausibel sind, frage nach Aufgabe oder Auswahl statt zu raten.
 Die Listen in pending gehören jeweils genau zu diesem Auftrag. latest_layers gilt nur für neue Layeraufträge.
 Bei einer Fortsetzung eines Layerauftrags bezieht sich layer_result_number auf dessen eigene Liste.
@@ -182,6 +186,66 @@ def list_number_in_target(number, target):
 
 def contains_phrase(text, phrase):
     return bool(phrase) and f" {phrase} " in f" {text} "
+
+
+def address_fields(text):
+    text = " ".join(text.casefold().replace(",", " ").split())
+    match = ADDRESS_PARTS.fullmatch(text)
+    return match.groups(default="") if match else None
+
+
+def continued_address(address, saved, target, message):
+    grounded = words(address) <= words(target)
+    if not saved:
+        if not grounded:
+            raise ValueError("unspecified address")
+        return address, False
+    parts = address_fields(address)
+    if parts and grounded:
+        return address, False
+    previous = address_fields(saved)
+    if previous and not previous[3]:
+        if parts and parts[:2] == previous[:2] and (not previous[2] or previous[2] == parts[2]):
+            place = " ".join(part for part in parts[2 if not previous[2] else 3:] if part)
+            completed = address
+        elif not parts:
+            place = address
+            completed = f"{saved} {address}"
+        else:
+            raise ValueError("unspecified address")
+        place_words = object_words(place).removeprefix("in ")
+        if contains_phrase(object_words(target), place_words) and contains_phrase(object_words(message), place_words):
+            return (completed, True) if valid(completed, SEARCH_TEXT) else (None, False)
+    if not grounded:
+        raise ValueError("unspecified address")
+    return None, False
+
+
+def feature_topic_question(prior, args, target, message):
+    selected = prior.args.get("dataset_id")
+    if not selected or not (args.keys() & POINT_ARGUMENTS):
+        return False
+    if args.get("dataset_id", selected) != selected:
+        args.pop("query", None)
+        return False
+    original = object_words(prior.args.get("query", ""))
+    proposed = object_words(args.get("query", ""))
+    text, target_text = object_words(message), object_words(target)
+    rejects_original = any(re.search(r"\b(?:statt|anstelle von|nicht) " + re.escape(topic) + r"\b", text)
+                           for topic in (original, object_words(selected)) if topic)
+    from_place = proposed and words(proposed) <= words(args.get("address", ""))
+    if proposed and proposed != original and not from_place:
+        if (contains_phrase(target_text, proposed) and contains_phrase(text, proposed)
+                and re.search(r"\b(?:statt|stattdessen|anstelle|sondern)\b", target_text)):
+            args.pop("dataset_id", None)
+            return False
+    elif not rejects_original:
+        args.pop("query", None)
+        return False
+    # Preserve the new point, but wait for a topic before making another data request.
+    args.pop("query", None)
+    args.pop("dataset_id", None)
+    return True
 
 
 def dataset_numbers(text):
@@ -292,11 +356,18 @@ def read_intents(declaration, chat):
                     raise ValueError("unspecified layer or dataset ID")
         if any(key in args and not number_in_target(args[key], target) for key in ("easting", "northing", "scale")):
             raise ValueError("unspecified coordinates or scale")
-        if "address" in args and not words(args["address"]) <= words(target):
-            raise ValueError("unspecified address")
-        if prior and goal == "query_features" and prior.args.get("dataset_id") and args.keys() & POINT_ARGUMENTS:
-            # A model restating the topic while filling the point does not change the selected dataset.
-            args.pop("query", None)
+        if "address" in args:
+            saved = prior.args.get("address") if prior else None
+            address, completed = continued_address(args["address"], saved, target, chat.message)
+            if not address:
+                intent["question"] = "Welche vollständige Adresse meinst du? Nenne Strasse, Hausnummer und Ort."
+            else:
+                args["address"] = address
+                if completed:
+                    intent["address_completion"] = saved
+        if prior and goal == "query_features" and "question" not in intent:
+            if feature_topic_question(prior, args, target, chat.message):
+                intent["clarify_dataset"] = True
         if query := args.get("query"):
             query_words, target_words = words(query), words(target)
             if goal in OBJECT_GOALS:
@@ -317,7 +388,7 @@ def read_intents(declaration, chat):
             selected, question = feature_resume(chat, index, target, args)
             if question:
                 intent["question"] = question
-            if selected:
+            if selected and "clarify_dataset" not in intent:
                 args.pop("query", None)
                 args["dataset_id"] = selected
     intents = declaration["intents"]

@@ -133,10 +133,13 @@ Treffern oder einer gekürzten Liste kannst du einen Eintrag direkt auswählen
 oder den Befehl mit Ort, Objektart oder Grundbuchkreis präzisieren.
 In FastAPI bleiben Thema, Ort und angebotene Kandidaten einer offenen
 Fachabfrage über Zwischenfragen hinweg erhalten. Antworte mit dem angebotenen
-Titel, einer eindeutigen Nummer oder ergänze den fehlenden Ort. **Details**
+Titel, einer eindeutigen Nummer oder ergänze den fehlenden Ort. Für eine
+gespeicherte Strasse mit Hausnummer genügt der Ortsname. Bei einer
+Themenkorrektur kannst du gleichzeitig die neue Adresse angeben. **Details**
 zeigt die Metadaten des Kandidaten. **Auswählen** startet die Fachabfrage
 ohne Modellaufruf und ohne Kartenänderung. **Verlauf löschen** und der Wechsel
-des Kartenthemas verwerfen die offenen Aufträge.
+des Kartenthemas verwerfen die offenen Aufträge. Bei **Abbrechen** bleiben
+bereits bestätigte Kartenaktionen sichtbar und abgeschlossen.
 Kartenstand und sichtbare Layer liest QWC2 beim Ausführen des Lesebefehls.
 
 Eine eindeutige Adressnavigation benötigt einen Modellaufruf. Bei mehreren

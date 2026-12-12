@@ -18,7 +18,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import ClientDisconnect
 
 from diagnostics import browser_debug, elapsed_ms, observe_request, preview, report_http_error
-from intents import DECLARE_INTENTS, GOALS, LAYER_GOALS, classification_messages, object_words, read_intents, valid_intent_args
+from intents import (
+    DECLARE_INTENTS, GOALS, LAYER_GOALS, address_fields, classification_messages, object_words, read_intents, valid_intent_args,
+)
 from schemas import (
     CATALOG_ID, EASTING, GEO_SCHEMAS, HISTORY_TURNS, LAYER_IDS, LAYERS_PER_SEARCH, MAX_INTENTS, MAX_LAYER_RESULTS,
     MAX_MODEL_CALLS, MAX_OBJECT_RESULTS, MAX_SEARCHES, MESSAGE_LENGTH, NORTHING, REPLY_LENGTH, REQUEST_BYTES,
@@ -153,7 +155,6 @@ def health():
 geo_origin = "https://geo.so.ch"
 search_path = "/api/search/v2/fts/"
 address_layer = "ch.so.agi.av.gebaeudeadressen.gebaeudeeingaenge"
-address_parts = re.compile(r"(.+?)\s+(\d+[a-z]?)(?:\s+(?:in\s+)?(?:(\d{4})(?:\s+|$))?(.*))?", re.IGNORECASE)
 links = re.compile(r"(?:https?://|attachment://|www\.)\S+", re.IGNORECASE)
 
 
@@ -410,12 +411,6 @@ async def get_layer_details(id):
     if len(title) > title_limit or len(description) > description_limit:
         details["metadata_truncated"] = True
     return details
-
-
-def address_fields(text):
-    text = " ".join(text.casefold().replace(",", " ").split())
-    match = address_parts.fullmatch(text)
-    return match.groups(default="") if match else None
 
 
 async def resolve_location(address):
@@ -746,6 +741,8 @@ async def layer_result(request, payload, result, intent):
                     message = f"Kein Treffer für «{address}». Kannst du die Adresse prüfen?"
                 elif location["partial"]:
                     message = "Adresssuche unvollständig. " + message
+                if saved := intent.get("address_completion"):
+                    args["address"] = saved
                 clarify(result, message, "point")
                 return
             point = location["candidates"][0]
@@ -777,6 +774,9 @@ async def run_intent(request, payload, index, intent, deadline):
     if question := intent.get("question"):
         result["clarification"] = {"message": question}
         return result
+    if intent.get("clarify_dataset"):
+        clarify(result, "Welchen Datensatz soll ich am angegebenen Punkt abfragen?", "dataset")
+        return result
     try:
         async with asyncio.timeout_at(deadline):
             if goal in {"get_map_state", "get_visible_layers"}:
@@ -803,6 +803,9 @@ async def run_intent(request, payload, index, intent, deadline):
 def continued_args(prior, intent):
     new = intent["args"]
     args = {**prior.args, **new}
+    if intent.get("clarify_dataset"):
+        args.pop("query", None)
+        args.pop("dataset_id", None)
     if "query" in new and new["query"] != prior.args.get("query"):
         for key in ("dataset_id", "id"):
             if key not in new:
