@@ -200,3 +200,32 @@ direkt. Die Nachprüfung bewertet diese Grenze als nicht blockierend.
 
 P2 ist lokal geprüft und zur Übernahme bereit. Auf den geprüften
 Funktionsstand folgt ein reiner Dokumentationscommit.
+
+## Auswahlkorrektur nach `datasetUnavailable`
+
+«Nimm stattdessen Unterirdische Gewässer» wählt dieselbe angebotene
+Alternative wie der blosse Titel. Bei einer reinen Auswahl prüft FastAPI
+zuerst die bestehende Kandidaten- und Auftragsbindung. Ein eindeutig
+gebundener Titel, der das vollständige Ziel der Korrektur bildet, reicht
+für die Auswahl am gespeicherten Punkt. Bei einem ungeklärten neuen Thema
+bleibt die Rückfrage auch dann bestehen, wenn der Text einen Kandidaten erwähnt.
+
+Auf `c1713668e1b51ea138d0d282cbdb255f0aa80613` scheiterte der neue
+Teilfall über `/api/v1/chat` an der erneuten Datensatzklärung. Auf dem
+korrigierten Stand bestanden alle sieben gezielten Chat-Tests und alle
+49 Python-Tests im vorhandenen Container sowie `git diff --check`.
+Der Regressionstest überprüft die gespeicherte Adresse am Resolver, genau
+einen Fachabruf mit der alternativen ID und den bestätigten Koordinaten,
+einen Modellaufruf und den Abschluss des Auftrags. Die Gegenproben prüfen
+die Themenkorrektur, Adressfortsetzung und Auswahlbindung.
+
+OpenCode 2.0.28 prüfte in einer frischen Sitzung den Funktionscommit
+`a27932e3260fb09b9b5fb08b855379d70c05b108` gegen die genannte Basis mit
+`deepseek/deepseek-flash` über die direkte DeepSeek API. Aufruf
+`opencode run --standalone --model deepseek/deepseek-flash --file Auftrag.md --file Pruefungen.txt "<Reviewauftrag>"`.
+**PASS**, CLI-Exit 0. OpenCode reproduzierte den Basisfehler und führte
+die gezielten Tests einschliesslich Bindung und Themenkorrektur A, alle
+49 Python-Tests und die Diff-Prüfung erneut aus. Zusätzliche Füllwörter
+können wie bisher eine Rückfrage auslösen. Der Dokumentationshinweis ist
+mit diesem Nachtrag erledigt. P2 ist zur Übernahme bereit.
+[Unveränderte OpenCode-Ausgabe](reviews/p2-auswahlkorrektur-a27932e.txt)

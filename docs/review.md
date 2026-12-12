@@ -452,3 +452,15 @@ ergab **PASS**, Exit 0. Alle gezielten Gegenproben, beide Testsuiten und die
 Diff-Prüfung bestanden. P2 ist zur Übernahme bereit. Der niedrige Hinweis
 zu weiteren Grußformeln bleibt im Abschlussnachtrag dokumentiert.
 [Abschlussnachtrag und Originalausgaben](p2-dialogfortsetzung.md#abschluss-der-drei-fortsetzungsfehler)
+
+### P2-Auswahlkorrektur nach `datasetUnavailable`
+
+Basis `c1713668e1b51ea138d0d282cbdb255f0aa80613`, geprüfter Funktionscommit
+`a27932e3260fb09b9b5fb08b855379d70c05b108`. **PASS**, CLI-Exit 0, mit
+OpenCode 2.0.28 und `deepseek/deepseek-flash` über die direkte DeepSeek API.
+Die Regression am Chatendpunkt scheiterte auf der Basis und bestand mit
+der Korrektur. Lokal und im unabhängigen Review bestanden alle sieben
+gezielten Chat-Tests, 49 Python-Tests und die Diff-Prüfung. Ein vollständig
+als Korrekturziel genannter, eindeutig gebundener Kandidat wird am gespeicherten
+Punkt abgefragt. P2 ist zur Übernahme bereit.
+[Nachweise, Aufruf und Originalausgabe](p2-dialogfortsetzung.md#auswahlkorrektur-nach-datasetunavailable)
