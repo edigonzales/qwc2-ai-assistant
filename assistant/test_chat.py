@@ -3,6 +3,7 @@ import os
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
+from unicodedata import normalize
 from unittest.mock import patch
 
 import httpx2 as httpx
@@ -814,6 +815,40 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(result["data"]["dataset_id"], dataset)
         self.assertEqual(result["data"]["features"], [])
 
+    def test_feature_query_accepts_canonically_equivalent_addresses(self):
+        nfc = "Mühlegasse 1 Solothurn"
+        nfd = normalize("NFD", nfc)
+        nfc_label = "Mühlegasse 1, 4500 Solothurn (Adresse)"
+        nfd_label = normalize("NFD", nfc_label)
+        dataset = "fixture.fach.gebiet"
+        point = [2607600, 1228517]
+        empty = {"type": "FeatureCollection", "numberMatched": 0, "features": []}
+        for typed, declared, label in [(nfc, nfc, nfc_label), (nfd, nfc, nfc_label),
+                                       (nfc, nfd, nfc_label), (nfc, nfc, nfd_label)]:
+            location = {"results": [object_hit(address_layer, label, point * 2)],
+                        "result_counts": [{"dataproduct_id": address_layer, "count": 1}]}
+            with (self.subTest(typed=typed, declared=declared, label=label),
+                  patch("app.get_geo", side_effect=[location, empty]) as geo):
+                model_calls = len(self.requests)
+                response = self.send({"message": f"{dataset} {typed}"}, model(intent(
+                    "query_features", f"{dataset} {declared}", args={"dataset_id": dataset, "address": declared})))
+                self.assertEqual(response.status_code, 200, response.json())
+                body = response.json()
+                result, = body["results"]
+                self.assertEqual(result.get("data"), {"type": "feature_results", "dataset_id": dataset,
+                                                      "numberMatched": 0, "numberReturned": 0,
+                                                      "features": [], "partial": False}, result)
+                self.assertEqual(body["pending"], [])
+                self.assertNotIn("command", result)
+                self.assertEqual(len(self.requests) - model_calls, 1)
+                self.assertEqual(geo.call_count, 2)
+                self.assertEqual(geo.call_args_list[0].args[:2], (
+                    "/api/search/v2/", {"searchtext": nfc.lower(), "filter": address_layer, "limit": 25}))
+                path, params, *_ = geo.call_args.args
+                self.assertEqual(path, f"/api/data/v1/{dataset}/")
+                self.assertEqual(json.loads(params["filter_geom"]), {
+                    "type": "Point", "coordinates": point, "crs": {"type": "name", "properties": {"name": "EPSG:2056"}}})
+
     def test_map_reads_are_ordered_commands_for_the_current_browser_state(self):
         with patch("app.get_geo") as geo:
             response = self.send({"message": "Wo bin ich und welche Layer sind sichtbar?"},
@@ -872,7 +907,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(command["coordinates"], [2605899, 1229278])
         self.assertEqual(command["target_scale"], 1000)
 
-        for invalid in [{"easting": True}, {"northing": 1300001}, {"scale": 0}]:
+        for invalid in [{"easting": True}, {"northing": 1300001}, {"scale": 0}, {"easting": 2605900}]:
             with self.subTest(invalid=invalid):
                 response = self.send({"message": message},
                                      model(intent("zoom_to_lv95", target, args={**args, **invalid})))
