@@ -155,3 +155,43 @@ Paritätsnachweis. P2 behält die Dialogverwaltung über Zwischenfragen,
 Bezüge im selben Turn, die Intent-Erkennung und getrennte Funktionen für
 Ausblenden und Entfernen. Keine Flächenaussage, amtliche Auskunft oder
 automatische Rücknahme bereits erfolgter Aktionen.
+
+## Abschluss der beiden Darstellungskorrekturen
+
+Ausgangsstand `0640bf1b2783776abbaa1d5cf905cf27e3ef6b70`. Die alte
+Einzelquote verlor in der Acht-Resultate-Gegenprobe bei nur 856 Zeichen
+den Fachcode `S2` und den Unvollständigkeitshinweis. Das gemeinsame
+4000-Zeichen-Budget wird jetzt erst bei echter Überlänge angewendet.
+Status, Quellenbezug und Rückfragen haben Vorrang, verfügbare Fachwerte
+nutzen den verbleibenden Platz. Ein eigener Hinweis kennzeichnet
+Auslassungen in der Darstellung. FastAPI markiert ausserdem Layer-Metadaten
+oberhalb von 120 Titel- oder 1800 Beschreibungszeichen nach der Bereinigung.
+Chat und Details-Klick zeigen diesen Hinweis. Die Metadaten- und
+Darstellungshinweise sind von der Unvollständigkeit der Fachquelle unterscheidbar.
+
+Die 41 Python- und 43 Node-Tests bestanden, ebenso ESLint für die geänderten
+JS-/JSX-Dateien, `git diff --check` und `npm --prefix frontend run build:remote`.
+Webpack meldete drei bekannte Grössen- und Performancewarnungen.
+Die bestehende Node-Warnung zur Modulzuordnung blieb bestehen.
+
+Chromium am gebauten QWC2-Client bestätigte mit kontrollierten Chatantworten
+die gemischte Antwort (1132 Zeichen, `S2`, Adresse, Datensatz und sieben
+tatsächliche QWC2-Bestätigungen) sowie die Antwort mit Überlänge (4000 Zeichen
+mit Rückfrage, Dienstfehler und sichtbaren Kürzungshinweisen). Gekürzte
+Metadaten waren im Chat und nach dem Details-Klick erkennbar. Separat
+lieferte der echte Details-Aufruf über FastAPI und `weblayers`
+`ch.so.agi.gemeindegrenzen`, Typ `layer`, mit 491 Beschreibungszeichen und
+ohne Kürzungshinweis. Die QWC2-Layerliste blieb beim Lesen unverändert.
+Diese Prüfungen nutzten keinen Modellaufruf.
+
+OpenCode 2.0.28 prüfte `8fc472bf37f97631f88170ffbe8cebaae5593c26` ab
+`0640bf1` in einer frischen lokalen Kopie über die direkte DeepSeek API.
+Aufruf mit `opencode run --standalone --model deepseek/deepseek-flash --file Auftrag.md --file Pruefungen.txt "<Reviewauftrag>"`.
+**PASS**, Exit 0. OpenCode führte beide Testsuiten und Gegenproben bei
+4000 und 4001 Zeichen, mit überlangem Mischresultat und Unicode am Schnitt
+selbst aus. Der offene Dokumentationspunkt ist mit diesem Nachtrag
+erledigt. Die Detailansicht zeigt den Titel einmal, wenn Such- und
+Detailtitel gleich sind. Bei Überlänge kann die Zeile zu fehlenden
+Attributen entfallen, der Darstellungshinweis bleibt sichtbar.
+Die ergänzende lokale Browserprüfung ist oben dokumentiert.
+P1 ist zur Übernahme bereit. [Unveränderte Reviewausgabe](reviews/p1-abschluss-8fc472b.txt)
