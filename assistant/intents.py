@@ -91,6 +91,7 @@ Beispiel: «den zweiten für Klosterplatz 1 Solothurn» ergibt
 {"goal":"query_features","target":"den zweiten für Klosterplatz 1 Solothurn","resume":1}.
 Für «Langendorfstrasse 19b in Solothurn» als fehlenden Ort setze args.address und resume,
 ohne alte Titel, IDs oder Adressen zu wiederholen. Bei «nochmals» setze resume ohne args.
+Wenn ein gewählter Datensatz auf den Ort wartet, ist die Ortsangabe keine neue Datensatzauswahl.
 Wenn mehrere offene Aufträge plausibel sind, frage nach Aufgabe oder Auswahl statt zu raten.
 Die Listen in pending gehören jeweils genau zu diesem Auftrag. latest_layers gilt nur für neue Layeraufträge.
 Bei einer Fortsetzung eines Layerauftrags bezieht sich layer_result_number auf dessen eigene Liste.
@@ -205,7 +206,7 @@ def feature_resume(chat, index, target, args):
     title_pattern = re.compile(r"\b(?:" + "|".join(map(re.escape, names)) + r")\b") if names else None
     mentions = set(title_pattern.findall(text)) if title_pattern else set()
     numbers = dataset_numbers(text) & dataset_numbers(message)
-    by_number = bool(numbers and text not in mentions and "dataset_id" not in args)
+    by_number = bool(numbers and text not in mentions and "dataset_id" not in args and not point_args)
     # Merely naming a shared candidate does not identify a task whose search term is the same.
     subject = title_pattern.sub(" ", text) if title_pattern and not by_number else text
     if ident := args.get("dataset_id"):
@@ -229,6 +230,8 @@ def feature_resume(chat, index, target, args):
                if number in scoped_numbers and name in mentions]
     if by_number:
         lists = [(number, item.candidates) for number, item in scope if item.candidates]
+        if not lists and len(scope) == 1 and scope[0][1].waiting_for == "point":
+            return None, "Nenne die vollständige Adresse oder die LV95-Koordinaten des gewünschten Punkts."
         if len(lists) != 1 or len(numbers) != 1:
             return None, "Für welche offene Fachabfrage gilt diese Nummer? Nenne den Auftrag oder klicke auf Auswählen."
         number, candidates = lists[0]
@@ -298,8 +301,10 @@ def read_intents(declaration, chat):
                     raise ValueError("unspecified object query")
                 if old_query and not words(old_query) <= query_words:
                     args["query"] = f"{old_query} {query}"
-                    if not valid(args["query"], SEARCH_TEXT):
-                        raise ValueError("resumed query exceeds limits")
+                elif old_query and (addition := target_words - prior_words) and not addition & query_words:
+                    args["query"] = f"{query} {target}"
+                if not valid(args["query"], SEARCH_TEXT):
+                    raise ValueError("resumed query exceeds limits")
             elif any(not any(word in term or term in word for term in target_words) for word in query_words):
                 raise ValueError("unspecified layer query")
         if number:

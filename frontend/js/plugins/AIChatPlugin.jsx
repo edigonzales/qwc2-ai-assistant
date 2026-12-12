@@ -18,7 +18,7 @@ import './style/AIChat.css';
 export default function AIChatPlugin() {
     const store = useStore();
     const locale = useSelector(state => state.locale.current);
-    const theme = useSelector(state => state.theme);
+    const theme = useSelector(state => state.theme.current);
     const active = useRef(null);
     const scroll = useRef(null);
     const latest = useRef(null);
@@ -47,9 +47,10 @@ export default function AIChatPlugin() {
     useEffect(() => {
         let previous = store.getState().theme;
         const unsubscribe = store.subscribe(() => {
-            const current = store.getState().theme;
-            if (current !== previous) {
-                previous = current;
+            const next = store.getState().theme;
+            const changed = next.current !== previous.current || (next.switching && !previous.switching);
+            previous = next;
+            if (changed) {
                 cancel();
                 setPendingIntents(null);
                 setLayerResults(null);
@@ -85,7 +86,11 @@ export default function AIChatPlugin() {
 
     async function submit(message, selection) {
         if (!message || active.current) return;
-        const turnTheme = store.getState().theme;
+        const {current: turnTheme, switching} = store.getState().theme;
+        if (switching) {
+            setError({code: 'mapNotReady'});
+            return;
+        }
         const followUp = pendingIntents?.theme === turnTheme ? pendingIntents.items : [];
         if (selection && !followUp.some(item => item.list_id === selection.list_id &&
             item.candidates.some(row => row.id === selection.candidate_id))) {
@@ -106,15 +111,16 @@ export default function AIChatPlugin() {
             const executeCommand = createQwcCommandExecutor(store, controller.signal);
             const history = turns.filter(({assistant}) => assistant)
                 .map(({user, assistant}) => ({user, assistant}));
+            const checkTheme = () => {
+                const current = store.getState().theme;
+                if (current.current !== turnTheme || current.switching) throw new Error('themeChanged');
+            };
             const response = await runConversation({
-                message, selection, history, lastResults: results, themeId: turnTheme?.current?.id,
-                executeCommand, signal: controller.signal, diagnostics, pending: followUp,
-                checkTheme: () => {
-                    if (store.getState().theme !== turnTheme) throw new Error('themeChanged');
-                }
+                message, selection, history, lastResults: results, themeId: turnTheme?.id,
+                executeCommand, signal: controller.signal, diagnostics, pending: followUp, checkTheme
             });
             controller.signal.throwIfAborted();
-            if (store.getState().theme !== turnTheme) throw new Error('themeChanged');
+            checkTheme();
             const {answer, presented, objectRows, nextPending, confirmations, issue} =
                 presentTurn(LocaleUtils, response, turnKey, followUp);
             setPendingIntents({theme: turnTheme, items: nextPending});
@@ -142,7 +148,7 @@ export default function AIChatPlugin() {
     }
 
     function showObject(object) {
-        if (active.current || objectResults?.theme !== store.getState().theme) return;
+        if (active.current || objectResults?.theme !== store.getState().theme.current) return;
         setError(null);
         setObjectNotice(null);
         try {
@@ -159,7 +165,8 @@ export default function AIChatPlugin() {
     }
 
     async function resultAction(layer, key, detailsOnly = false) {
-        if (active.current || theme !== store.getState().theme) return;
+        const currentTheme = store.getState().theme;
+        if (active.current || currentTheme.switching || theme !== currentTheme.current) return;
         if (layer.selection && !detailsOnly) {
             await submit(layer.title, layer.selection);
             return;
@@ -177,7 +184,7 @@ export default function AIChatPlugin() {
             const selected = await selectLayer(LocaleUtils, layer, detailsOnly, executeCommand, pendingIntents?.items,
                 {signal: controller.signal, diagnostics});
             controller.signal.throwIfAborted();
-            if (theme !== store.getState().theme) throw new Error('themeChanged');
+            if (theme !== store.getState().theme.current) throw new Error('themeChanged');
             if (detailsOnly) {
                 setDetails({key, data: selected.details});
             } else {

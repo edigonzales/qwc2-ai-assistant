@@ -161,10 +161,21 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(chosen["id"], saved[0]["id"])
             self.assertEqual(chosen["args"]["dataset_id"], FEATURE_IDS[1])
             self.assertEqual(chosen["waiting_for"], "point")
+            self.assertEqual(chosen["candidates"], [])
+            self.assertNotIn("list_id", chosen)
             self.assertEqual(geo.call_count, 1)
             geo.reset_mock()
-            self.send({"message": address, "pending": [chosen]},
-                      model(intent("query_features", address, resume=1, args={"address": address})))
+            ordinal = self.send({"message": "die erste", "pending": [chosen]},
+                                model(intent("query_features", "die erste", resume=1))).json()
+            self.assertEqual(ordinal["pending"], [chosen])
+            geo.assert_not_called()
+            stale = self.send({"pending": [chosen], "selection": {
+                "list_id": saved[0]["list_id"], "candidate_id": FEATURE_IDS[0]}})
+            self.assertEqual(stale.json(), {"detail": "invalidSelection"})
+            geo.assert_not_called()
+            answer = "Die erste, " + address
+            self.send({"message": answer, "pending": [chosen]},
+                      model(intent("query_features", answer, resume=1, args={"address": address})))
             self.assert_feature_call(geo, FEATURE_IDS[1], PLACES[address])
 
             target = "Fachwerte an " + address
@@ -287,11 +298,16 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(retry["args"]["dataset_id"], FEATURE_IDS[0])
             self.assertEqual(geo.call_count, 2)
             self.assert_feature_call(geo, FEATURE_IDS[0], PLACES[address])
-        with patch("app.get_geo", side_effect=feature_geo) as geo:
-            resolved = self.send({"message": "nochmals", "pending": [retry]},
-                                 model(intent("query_features", "nochmals", resume=1))).json()
-            self.assertEqual(resolved["pending"], [])
-            self.assert_feature_call(geo, FEATURE_IDS[0], PLACES[address])
+        for message, args, ident in [
+            ("nochmals", {}, FEATURE_IDS[0]),
+            ("Nimm stattdessen fixture.fach.korrigiert", {"dataset_id": "fixture.fach.korrigiert"},
+             "fixture.fach.korrigiert"),
+        ]:
+            with self.subTest(message=message), patch("app.get_geo", side_effect=feature_geo) as geo:
+                resolved = self.send({"message": message, "pending": [retry]},
+                                     model(intent("query_features", message, args=args, resume=1))).json()
+                self.assertEqual(resolved["pending"], [])
+                self.assert_feature_call(geo, ident, PLACES[address])
 
     def test_object_search_uses_live_theme_scope_and_rejects_other_filters(self):
         async def geo(path, params, *errors):
@@ -525,7 +541,14 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(response.json()["pending"][0]["waiting_for"], "map")
             self.assertEqual(upstream.call_count, 1)
             self.assertEqual(upstream.call_args.args[1]["searchtext"], "123 Brunnenthal Messen")
-        self.assertEqual(len(self.requests), 2)
+
+            upstream.reset_mock()
+            body = self.send({"message": "Brunnenthal", "theme_id": "test", "pending": [pending]}, model(
+                intent("zoom_to_result", "Brunnenthal", args={"query": "123 Messen"}, resume=1)
+            )).json()
+            self.assertEqual(body["results"][0]["command"]["bbox"], extent)
+            self.assertEqual(upstream.call_args.args[1]["searchtext"], "123 Messen Brunnenthal")
+        self.assertEqual(len(self.requests), 3)
 
     def test_failed_resumed_lookup_keeps_pending_and_independent_map_read(self):
         pending = {"goal": "zoom_to_result", "target": "Grundstück 123 in Messen", "query": "123 Messen"}

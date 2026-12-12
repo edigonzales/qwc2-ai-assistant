@@ -858,7 +858,8 @@ def update_pending(payload, intents, results):
             # The result reports completeness. The pending list supplies the actual rows and numbering.
             data["type"] = "pending_layers"
             data["count"] = len(data.pop("layers"))
-        elif waiting_for == "dataset" and not intent.get("reuse_candidates"):
+        elif (waiting_for == "dataset" and not intent.get("reuse_candidates")) or (
+                dataset and result.get("error") != "datasetUnavailable"):
             item.pop("candidates", None)
             item.pop("list_id", None)
         item.setdefault("candidates", [])
