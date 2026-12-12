@@ -525,3 +525,17 @@ Themenzustand. Bei dessen Erneuerung kann nur der Tropfen bleiben. Der Abruf
 läuft unabhängig vom abgeschlossenen Chat bis zu zehn Sekunden. Der Browser
 verwendet den von FastAPI geprüften Feldnamen. Der Test für verspätete
 Antworten lief im Browser ausserhalb der Testsuite. Java blieb ungeprüft.
+
+### Höhe der Chat-Eingabe
+
+Basis `0138b337e8fdef32b3830714bcef6c6f541f60d6`, geprüft
+`94af2d5c812de32f59fc71d8c0a8d7e4dbaef07c`. **PASS** im unabhängigen
+OpenCode-2.0.28-Review mit `deepseek/deepseek-flash`. Lokal und im Review
+bestanden 47 Node-Tests und die Diff-Prüfung.
+
+Chromium, Firefox und WebKit bestätigten zwei bis fünf sichtbare Zeilen,
+Scrollen ab Zeile sechs, automatischen Umbruch, Schrumpfen und Zurücksetzen
+nach dem Senden bei breitem und schmalem Fenster. In Chromium führte die
+eingefügte sechszeilige Live-Anfrage zu Grundstück 2084 in Solothurn.
+Browser ohne CSS-Unterstützung für `field-sizing` bleiben bei zwei Zeilen
+mit Scrollfunktion. Diese älteren Browser wurden nicht geprüft.
