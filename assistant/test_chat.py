@@ -185,6 +185,7 @@ class ChatTests(unittest.TestCase):
             (selected_by_id, "Bauzonen statt Grundwasser, an der " + new_address, None),
             (selected_by_id, "Stattdessen Bauzonen an der Ufergasse 2 in Testort", None),
             (pending, "Nein, stattdessen Bauzonen an der Ufergasse 2 in Testort", None),
+            (selected_by_id, "Bauzonen an der Ufergasse 2 in Testort", None),
         ]:
             args = {"address": new_address, **({"query": query} if query else {})}
             with self.subTest(message=message, query=query), patch("app.get_geo", side_effect=catalog) as geo:
@@ -215,7 +216,8 @@ class ChatTests(unittest.TestCase):
             return feature_geo(path, params, *errors)
 
         for text, declared in [("Solothurn", "Solothurn"), ("Solothurn", address), ("Ja, Solothurn", "Solothurn"),
-                               ("Danke, Solothurn", "Solothurn")]:
+                               ("Danke, Solothurn", "Solothurn"), ("Okay, Solothurn, vielen Dank", "Solothurn"),
+                               ("Ich meine Solothurn", "Solothurn")]:
             with self.subTest(text=text, declared=declared), patch("app.get_geo", side_effect=geo) as upstream:
                 response = self.send({"message": text, "pending": [pending]}, model(
                     intent("query_features", text, resume=1, args={"address": declared, "query": "Grundwasser"})))

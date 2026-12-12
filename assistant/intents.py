@@ -246,16 +246,17 @@ def feature_topic_question(prior, args, target, message, single_intent):
     if not point_change and not (rejects_original or correction):
         return False
     explicit_change = rejects_original
-    if correction and not explicit_change:
+    if (correction or point_change) and not explicit_change:
         # A correction can be about the place alone. For «stattdessen», its object follows the marker.
-        if correction[0] not in {"statt", "anstatt", "anstelle"}:
+        if correction and correction[0] not in {"statt", "anstatt", "anstelle"}:
             context = context[correction.end():]
         for unchanged in (original, object_words(selected)):
             if unchanged:
                 context = re.sub(r"\b" + re.escape(unchanged) + r"\b", " ", context)
         address_words = words(args.get("address", "")) | words(prior.args.get("address", ""))
-        connectors = words("ja nein danke bitte ok okay gern doch nur jetzt nun neu adresse ort punkt datensatz "
-                           "an am in auf bei für von der den dem die lv95 ost nord")
+        connectors = words("ja nein danke dank vielen bitte ok okay gern gerne genau gut klar richtig korrekt stimmt "
+                           "verstanden ich meine ist liegt lautet doch nur jetzt nun neu adresse ort punkt koordinaten datensatz an am in auf bei "
+                           "für von der den dem die lv95 ost nord yes no thanks please at for")
         extra = {word for word in words(CORRECTION.sub(" ", context)) - address_words - connectors if not word.isdecimal()}
         explicit_change = bool(extra and not (len(extra) == 1 and dataset_numbers(next(iter(extra)))))
     from_place = proposed and words(proposed) <= words(args.get("address", ""))
