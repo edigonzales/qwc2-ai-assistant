@@ -396,3 +396,28 @@ mit kontrollierten Antworten geprüft. Der echte Details-Aufruf für
 Gemeindegrenzen war erfolgreich. Der einzige offene Reviewpunkt betraf
 die Dokumentation und ist mit diesem Nachtrag erledigt.
 [Abschluss und Originalausgabe](p1-fachliche-zuverlaessigkeit.md#abschluss-der-beiden-darstellungskorrekturen)
+
+## P2 · Dialogfortsetzung
+
+Basis `68a877acce8d64ed094afd152355cefbb711f9da`.
+Erstreview von `d648f86f59cdd0527230fdeb7794d77b1c1cd2b4`
+mit OpenCode 2.0.28 und `deepseek/deepseek-flash` über die direkte DeepSeek API.
+**FAIL**, Exit 1. OpenCode reproduzierte den Datensatzwechsel durch eine
+Ordnungszahl bei der Ortsklärung und identifizierte Zustandsverlust bei
+einer QWC2-Themenkatalogaktualisierung. Die Korrektur schliesst die
+Datensatzauswahl bei festgelegtem Datensatz ab und begrenzt die
+Invalidierung auf einen tatsächlichen Themenwechsel.
+Die Nachprüfung von `6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94`
+ergab **PASS**, Exit 0, und wiederholte beide Offline-Suiten. Ein weiterer
+gezielter Fix schützt den gewählten Datensatz, wenn das Modell beim
+Ergänzen des Orts einen Suchbegriff mitliefert.
+Die abschliessende Nachprüfung von `fd2537e87f042cfaf859ef22324bc341722d0eba`
+ergab **PASS**, Exit 0, mit dem Einzeltest, 47 Python-Tests und
+zusätzlichen Gegenproben zum Fortsetzungsumfang. Dieser SHA ist der geprüfte
+Funktionsstand. Danach folgten Testformatierung und Dokumentation.
+
+Lokal bestanden 47 Python- und 45 Node-Tests, ESLint, Produktionsbuild,
+`git diff --check`, die kontrollierten QWC2-Abläufe und drei echte
+Infomaniak-/Solothurn-Dialoge. Der Live-Klick benötigte null Modellaufrufe
+und liess Layerliste und Kartenausschnitt gleich.
+[P2-Bericht und Originalausgaben](p2-dialogfortsetzung.md)
