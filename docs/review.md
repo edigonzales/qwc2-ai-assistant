@@ -464,3 +464,34 @@ gezielten Chat-Tests, 49 Python-Tests und die Diff-Prüfung. Ein vollständig
 als Korrekturziel genannter, eindeutig gebundener Kandidat wird am gespeicherten
 Punkt abgefragt. P2 ist zur Übernahme bereit.
 [Nachweise, Aufruf und Originalausgabe](p2-dialogfortsetzung.md#auswahlkorrektur-nach-datasetunavailable)
+
+### P3 · Fachabfrage und Unicode
+
+Basis `e4314a66b0af4b78c215854e2d55e72217a68b1b`, Funktionscommit
+`0585a05d619da8d78656dbfc7d396c8deab888c8`. Die Punkt-Fachabfrage nutzt
+einen direkten Pfad mit der bestehenden Katalogauswahl und Ortsauflösung.
+NFC vereinheitlicht Adresswörter, Suchtext und den Vergleich mit Dienstlabels.
+
+Auf der Basis scheiterten drei Unicode-Teilfälle über `/api/v1/chat`.
+Gemischte Eingabe und Deklaration ergaben zweimal HTTP 502. Das zerlegte
+Dienstlabel führte zur Rückfrage. Mit der Korrektur verwenden alle vier
+Varianten denselben LV95-Punkt und dieselbe Datensatz-ID bei je einem Modell-
+und zwei Geo-Aufrufen. Lokal bestanden 13 gezielte HTTP-Tests, alle 50
+Python-Tests im Compose-Container und `git diff --check`.
+
+Live zentrierte QWC2 mit Infomaniak `Qwen/Qwen3.8-27B-FP8` auf Klosterplatz 1
+in Solothurn bei LV95 `[2607600, 1228517]` und 1:945. Nach der Katalogrückfrage
+lieferte der Klick auf `ch.so.afu.gewaesserschutz.bereiche` ein Objekt mit
+`typ = Au` bei null Modell- und zwei Geo-Aufrufen. Die Karten-URL mitsamt
+Zentrum, Massstab und Layern war vor und nach der Fachabfrage identisch.
+
+OpenCode 2.0.28 mit `deepseek/deepseek-flash` über die direkte DeepSeek API
+ergab **PASS**, CLI-Exit 0. Aufruf
+`opencode run --standalone --model deepseek/deepseek-flash --file ../Auftrag.md "$(cat ../Reviewauftrag.txt)"`
+im isolierten Checkout mit beiden SHA-Werten im Reviewauftrag. Der Reviewer
+reproduzierte den Basisfehler und bestätigte die gezielten Prüfungen und die
+50 Python-Tests. Die zusätzliche Koordinatengegenprobe bleibt enthalten, weil
+sie die geforderte Bindung einer gültigen Koordinate an den Eingabetext prüft.
+Alle Pflichtprüfungen sind abgeschlossen. Die Rohdatei enthält die Leerzeichen
+am Zeilenende aus der CLI-Ausgabe.
+[Unveränderte OpenCode-Ausgabe](reviews/p3-0585a05.txt)

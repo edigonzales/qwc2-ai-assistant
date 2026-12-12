@@ -1,0 +1,779 @@
+[0m
+> build · deepseek-flash
+[0m→ [0mSkill "review-change" 
+[0m$ [0mgit status && git log --oneline -8 && git rev-parse HEAD && git cat-file -t e4314a66b0af4b78c215854e2d55e72217a68b1b && git cat-file -t 0585a05d619da8d78656dbfc7d396c8deab888c8
+HEAD detached at 0585a05
+nothing to commit, working tree clean
+0585a05 Separate point feature queries and normalize address text
+e4314a6 Merge P2 Dialogfortsetzung
+ecda63f Document P2 dataset selection review
+a27932e Keep a bound dataset replacement after an unavailable result
+c171366 Record the final P2 regressions and independent reviews
+062f3e1 Clarify an extra topic even without a correction marker
+240bf74 Keep polite point replies and sibling intents scoped
+a36c9b0 Require a clear point-only reply before retaining the dataset
+0585a05d619da8d78656dbfc7d396c8deab888c8
+commit
+commit
+> build · deepseek-flash
+[0m$ [0mgit diff e4314a66b0af4b78c215854e2d55e72217a68b1b 0585a05d619da8d78656dbfc7d396c8deab888c8 -- assistant/app.py assistant/intents.py
+diff --git a/assistant/app.py b/assistant/app.py
+index 7f9a8e9..7c1b9ee 100644
+--- a/assistant/app.py
++++ b/assistant/app.py
+@@ -7,6 +7,7 @@ import re
+ from itertools import zip_longest
+ from time import perf_counter
+ from typing import Literal, NotRequired, TypedDict
++from unicodedata import normalize
+ from urllib.parse import quote
+ from uuid import uuid4
+ 
+@@ -261,7 +262,7 @@ def object_bbox(hit):
+ 
+ 
+ def object_search_text(query, selected):
+-    term = " ".join(query.replace(",", " ").split())
++    term = " ".join(normalize("NFC", query).replace(",", " ").split())
+     term = re.sub(r"^(?:(?:(?:projektiertes|rechtskräftiges)\s+)?(?:grundstück|grundstueck|parzelle|gb-nr\.?)"
+                   r"\s*:?\s*(?:nr\.?\s*)?(?=\d)|adresse\s*:?\s+)", "", term, flags=re.IGNORECASE)
+     if egid := re.fullmatch(r"EGID\s*:?\s*(\d+)", term, flags=re.IGNORECASE):
+@@ -709,53 +710,60 @@ async def layer_candidates(request, result, intent):
+     return None
+ 
+ 
+-async def layer_result(request, payload, result, intent):
+-    goal, args = intent["goal"], intent["args"]
+-    key = "dataset_id" if goal == "query_features" else "id"
+-    layer_id = args.get(key)
+-    if not layer_id:
++async def feature_result(request, result, intent):
++    args = intent["args"]
++    dataset_id = args.get("dataset_id")
++    if not dataset_id:
+         if intent.get("reuse_candidates"):
+             clarify(result, DATASET_CHOICE_QUESTION, "dataset")
+             return
+         if not args.get("query"):
+-            if goal == "query_features":
+-                clarify(result, "Welchen Datensatz oder welches Thema meinst du?", "dataset")
+-            else:
+-                clarify(result, "Welchen Kartenlayer meinst du?")
++            clarify(result, "Welchen Datensatz oder welches Thema meinst du?", "dataset")
++            return
++        dataset_id = await layer_candidates(request, result, intent)
++        if not dataset_id:
++            return
++        args["dataset_id"] = dataset_id
++
++    result["dataset_id"] = dataset_id
++    if address := args.get("address"):
++        location = await chat_lookup(request, "resolve_location", address=address)
++        if location["status"] != "resolved":
++            labels = ", ".join(candidate["label"] for candidate in location["candidates"])
++            message = ("Welche dieser Adressen meinst du? " + labels if labels else
++                       "Ich finde diese Adresse nicht eindeutig. Kannst du Strasse, Hausnummer und Ort angeben?")
++            if location["status"] == "not_found":
++                message = f"Kein Treffer für «{address}». Kannst du die Adresse prüfen?"
++            elif location["partial"]:
++                message = "Adresssuche unvollständig. " + message
++            if saved := intent.get("address_completion"):
++                args["address"] = saved
++            clarify(result, message, "point")
++            return
++        point = location["candidates"][0]
++    elif "easting" in args and "northing" in args:
++        point = {"easting": args["easting"], "northing": args["northing"]}
++    else:
++        clarify(result, "Für welche Adresse oder welche LV95-Koordinaten soll ich die Daten abfragen?", "point")
++        return
++    result["point"] = point
++    data = await chat_lookup(request, "query_features", dataset_id=dataset_id,
++                             easting=point["easting"], northing=point["northing"])
++    result["data"] = {"type": "feature_results", **data}
++
++
++async def layer_result(request, result, intent):
++    goal, args = intent["goal"], intent["args"]
++    layer_id = args.get("id")
++    if not layer_id:
++        if not args.get("query"):
++            clarify(result, "Welchen Kartenlayer meinst du?")
+             return
+         layer_id = await layer_candidates(request, result, intent)
+         if not layer_id:
+             return
+         if goal != "present_layer_results":
+-            args[key] = layer_id
+-
+-    if goal == "query_features":
+-        result["dataset_id"] = layer_id
+-        if address := args.get("address"):
+-            location = await chat_lookup(request, "resolve_location", address=address)
+-            if location["status"] != "resolved":
+-                labels = ", ".join(candidate["label"] for candidate in location["candidates"])
+-                message = ("Welche dieser Adressen meinst du? " + labels if labels else
+-                           "Ich finde diese Adresse nicht eindeutig. Kannst du Strasse, Hausnummer und Ort angeben?")
+-                if location["status"] == "not_found":
+-                    message = f"Kein Treffer für «{address}». Kannst du die Adresse prüfen?"
+-                elif location["partial"]:
+-                    message = "Adresssuche unvollständig. " + message
+-                if saved := intent.get("address_completion"):
+-                    args["address"] = saved
+-                clarify(result, message, "point")
+-                return
+-            point = location["candidates"][0]
+-        elif "easting" in args and "northing" in args:
+-            point = {"easting": args["easting"], "northing": args["northing"]}
+-        else:
+-            clarify(result, "Für welche Adresse oder welche LV95-Koordinaten soll ich die Daten abfragen?", "point")
+-            return
+-        result["point"] = point
+-        data = await chat_lookup(request, "query_features", dataset_id=layer_id,
+-                                 easting=point["easting"], northing=point["northing"])
+-        result["data"] = {"type": "feature_results", **data}
+-        return
++            args["id"] = layer_id
+ 
+     details = await chat_lookup(request, "get_layer_details", id=layer_id)
+     if goal == "get_layer_details":
+@@ -791,8 +799,10 @@ async def run_intent(request, payload, index, intent, deadline):
+                     clarify(result, "Welche LV95-Koordinaten soll ich auf der Karte zentrieren?")
+             elif goal in {"search_objects", "zoom_to_result"}:
+                 await object_result(request, payload, result, intent)
++            elif goal == "query_features":
++                await feature_result(request, result, intent)
+             else:
+-                await layer_result(request, payload, result, intent)
++                await layer_result(request, result, intent)
+     except TimeoutError:
+         result["error"] = "chatTimeout"
+     except HTTPException as exc:
+diff --git a/assistant/intents.py b/assistant/intents.py
+index 76b57b0..0a2882d 100644
+--- a/assistant/intents.py
++++ b/assistant/intents.py
+@@ -1,5 +1,6 @@
+ import json
+ import re
++from unicodedata import normalize
+ 
+ from schemas import (
+     CATALOG_ID, EASTING, MAX_INTENTS, MAX_LAYER_RESULTS, NORTHING, OBJECT_FILTERS, REPLY_LENGTH, SCALE, SEARCH_TEXT,
+@@ -163,7 +164,7 @@ def classification_messages(chat, filters):
+ 
+ 
+ def object_words(value):
+-    return " ".join(re.findall(r"[^\W_]+", value.casefold()))
++    return " ".join(re.findall(r"[^\W_]+", normalize("NFC", value).casefold()))
+ 
+ 
+ def words(value):
+@@ -190,7 +191,7 @@ def contains_phrase(text, phrase):
+ 
+ 
+ def address_fields(text):
+-    text = " ".join(text.casefold().replace(",", " ").split())
++    text = " ".join(normalize("NFC", text).casefold().replace(",", " ").split())
+     match = ADDRESS_PARTS.fullmatch(text)
+     return match.groups(default="") if match else None
+[0m$ [0mgit diff --stat e4314a66b0af4b78c215854e2d55e72217a68b1b 0585a05d619da8d78656dbfc7d396c8deab888c8 && git diff --check e4314a66b0af4b78c215854e2d55e72217a68b1b 0585a05d619da8d78656dbfc7d396c8deab888c8; echo "diff-check-exit=$?"
+assistant/app.py       | 90 ++++++++++++++++++++++++++++----------------------
+ assistant/intents.py   |  5 +--
+ assistant/test_chat.py | 37 ++++++++++++++++++++-
+ 3 files changed, 89 insertions(+), 43 deletions(-)
+diff-check-exit=0
+> build · deepseek-flash
+[0m→ [0mRead assistant/app.py [90m[offset=600, limit=280][0m
+[0m$ [0mgit diff e4314a66b0af4b78c215854e2d55e72217a68b1b 0585a05d619da8d78656dbfc7d396c8deab888c8 -- assistant/test_chat.py
+diff --git a/assistant/test_chat.py b/assistant/test_chat.py
+index 274cd47..d9c5412 100644
+--- a/assistant/test_chat.py
++++ b/assistant/test_chat.py
+@@ -3,6 +3,7 @@ import os
+ import unittest
+ from contextlib import redirect_stdout
+ from io import StringIO
++from unicodedata import normalize
+ from unittest.mock import patch
+ 
+ import httpx2 as httpx
+@@ -814,6 +815,40 @@ class ChatTests(unittest.TestCase):
+         self.assertEqual(result["data"]["dataset_id"], dataset)
+         self.assertEqual(result["data"]["features"], [])
+ 
++    def test_feature_query_accepts_canonically_equivalent_addresses(self):
++        nfc = "Mühlegasse 1 Solothurn"
++        nfd = normalize("NFD", nfc)
++        nfc_label = "Mühlegasse 1, 4500 Solothurn (Adresse)"
++        nfd_label = normalize("NFD", nfc_label)
++        dataset = "fixture.fach.gebiet"
++        point = [2607600, 1228517]
++        empty = {"type": "FeatureCollection", "numberMatched": 0, "features": []}
++        for typed, declared, label in [(nfc, nfc, nfc_label), (nfd, nfc, nfc_label),
++                                       (nfc, nfd, nfc_label), (nfc, nfc, nfd_label)]:
++            location = {"results": [object_hit(address_layer, label, point * 2)],
++                        "result_counts": [{"dataproduct_id": address_layer, "count": 1}]}
++            with (self.subTest(typed=typed, declared=declared, label=label),
++                  patch("app.get_geo", side_effect=[location, empty]) as geo):
++                model_calls = len(self.requests)
++                response = self.send({"message": f"{dataset} {typed}"}, model(intent(
++                    "query_features", f"{dataset} {declared}", args={"dataset_id": dataset, "address": declared})))
++                self.assertEqual(response.status_code, 200, response.json())
++                body = response.json()
++                result, = body["results"]
++                self.assertEqual(result.get("data"), {"type": "feature_results", "dataset_id": dataset,
++                                                      "numberMatched": 0, "numberReturned": 0,
++                                                      "features": [], "partial": False}, result)
++                self.assertEqual(body["pending"], [])
++                self.assertNotIn("command", result)
++                self.assertEqual(len(self.requests) - model_calls, 1)
++                self.assertEqual(geo.call_count, 2)
++                self.assertEqual(geo.call_args_list[0].args[:2], (
++                    "/api/search/v2/", {"searchtext": nfc.lower(), "filter": address_layer, "limit": 25}))
++                path, params, *_ = geo.call_args.args
++                self.assertEqual(path, f"/api/data/v1/{dataset}/")
++                self.assertEqual(json.loads(params["filter_geom"]), {
++                    "type": "Point", "coordinates": point, "crs": {"type": "name", "properties": {"name": "EPSG:2056"}}})
++
+     def test_map_reads_are_ordered_commands_for_the_current_browser_state(self):
+         with patch("app.get_geo") as geo:
+             response = self.send({"message": "Wo bin ich und welche Layer sind sichtbar?"},
+@@ -872,7 +907,7 @@ class ChatTests(unittest.TestCase):
+         self.assertEqual(command["coordinates"], [2605899, 1229278])
+         self.assertEqual(command["target_scale"], 1000)
+ 
+-        for invalid in [{"easting": True}, {"northing": 1300001}, {"scale": 0}]:
++        for invalid in [{"easting": True}, {"northing": 1300001}, {"scale": 0}, {"easting": 2605900}]:
+             with self.subTest(invalid=invalid):
+                 response = self.send({"message": message},
+                                      model(intent("zoom_to_lv95", target, args={**args, **invalid})))
+> build · deepseek-flash
+[0m✱ [0mGrep "def test_|address_choice|canonic|unicode|nfd" [90min assistant/test_chat.py · 55 matches[0m
+[0m$ [0mgit log --oneline e4314a66b0af4b78c215854e2d55e72217a68b1b..0585a05d619da8d78656dbfc7d396c8deab888c8 && git show --stat --oneline 0585a05d619da8d78656dbfc7d396c8deab888c8 && ls -la .. && ls -la ../basis/assistant | head -20 && docker images | grep -i qwc2
+0585a05 Separate point feature queries and normalize address text
+0585a05 Separate point feature queries and normalize address text
+ assistant/app.py       | 90 ++++++++++++++++++++++++++++----------------------
+ assistant/intents.py   |  5 +--
+ assistant/test_chat.py | 37 ++++++++++++++++++++-
+ 3 files changed, 89 insertions(+), 43 deletions(-)
+total 80
+drwx------@   7 stefan  wheel    224 Dec 12 18:22 .
+drwxrwxrwt  213 root    wheel   6816 Dec 12 18:22 ..
+-rw-r--r--@   1 stefan  wheel  19269 Dec 12 18:22 Auftrag.md
+-rw-r--r--@   1 stefan  wheel  12899 Dec 12 18:22 OpenCode.txt
+-rw-r--r--@   1 stefan  wheel   2765 Dec 12 18:22 Reviewauftrag.txt
+drwxr-xr-x@   4 stefan  wheel    128 Dec 12 18:22 basis
+drwxr-xr-x@  20 stefan  wheel    640 Dec 12 18:22 checkout
+total 432
+drwxr-xr-x@ 9 stefan  wheel    288 Dec 12 18:03 .
+drwxr-xr-x@ 4 stefan  wheel    128 Dec 12 18:22 ..
+-rw-r--r--@ 1 stefan  wheel    372 Dec 12 18:03 Dockerfile
+-rw-r--r--@ 1 stefan  wheel  44852 Dec 12 18:03 app.py
+-rw-r--r--@ 1 stefan  wheel   3248 Dec 12 18:03 diagnostics.py
+-rw-r--r--@ 1 stefan  wheel  24958 Dec 12 18:03 intents.py
+-rw-r--r--@ 1 stefan  wheel     63 Dec 12 18:03 requirements.txt
+-rw-r--r--@ 1 stefan  wheel   2992 Dec 12 18:03 schemas.py
+-rw-r--r--@ 1 stefan  wheel  79469 Dec 12 18:22 test_chat.py
+qwc2-ai-assistant-assistant:latest                                                                                           fe4cea1d33e6        278MB         56.7MB   U    
+qwc2-ai-assistant-qwc:latest                                                                                                 3e36222395f9        389MB         88.3MB        
+qwc2-embedded-embed:latest                                                                                                   144e06501bc4        238MB           62MB        
+qwc2-main-pr-check-assistant:latest                                                                                          1cf3903474b5        278MB         56.7MB        
+qwc2-main-pr-check-qwc:latest                                                                                                6a0a872521ac        389MB         88.3MB        
+qwc2-native-assets-embed:latest                                                                                              ddbbfd5ae0c9        238MB           62MB        
+qwc2-nginx-compat-embed:latest                                                                                               46daae978a06        238MB           62MB        
+qwc2-post-main-check-assistant:latest                                                                                        622d88919f56        278MB         56.7MB        
+qwc2-post-main-check-qwc:latest                                                                                              ff856a79b0bc        389MB         88.3MB        
+qwc2-release-31-embed:latest                                                                                                 9fea3467e9b3        238MB           62MB        
+qwc2-release-31:local                                                                                                        f85321ac1c09        481MB          124MB        
+qwc2-review-e4-embed:latest                                                                                                  d16b7786bdce        238MB           62MB        
+qwc2-review-e5-embed:latest                                                                                                  2056c330f617        238MB           62MB        
+qwc2-shared-limits-check-assistant:latest                                                                                    3f04e45edec9        278MB         56.7MB        
+qwc2-shared-limits-check-qwc:latest                                                                                          72eee03f8ef5        389MB         88.3MB
+> build · deepseek-flash
+[0m→ [0mRead assistant/test_chat.py [90m[limit=160, offset=753][0m
+[0m→ [0mRead assistant/test_chat.py [90m[limit=130, offset=1][0m
+> build · deepseek-flash
+[0m→ [0mRead assistant/app.py [90m[limit=360, offset=240][0m
+[0m→ [0mRead assistant/intents.py 
+> build · deepseek-flash
+[0m$ [0mdocker run --rm --network none --mount type=bind,source="$PWD/../basis/assistant",target=/app,readonly qwc2-ai-assistant-assistant:latest python -B -m unittest -v test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses
+test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:10.385+00:00", "status": 200, "duration_ms": 21.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:10.391+00:00", "status": 502, "duration_ms": 1.8}
+
+  test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) (typed='Mühlegasse 1 Solothurn', declared='Mühlegasse 1 Solothurn', label='Mühlegasse 1, 4500 Solothurn (Adresse)') ... FAIL
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:10.395+00:00", "status": 502, "duration_ms": 1.6}
+  test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) (typed='Mühlegasse 1 Solothurn', declared='Mühlegasse 1 Solothurn', label='Mühlegasse 1, 4500 Solothurn (Adresse)') ... FAIL
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:10.399+00:00", "status": 200, "duration_ms": 2.3}
+  test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) (typed='Mühlegasse 1 Solothurn', declared='Mühlegasse 1 Solothurn', label='Mühlegasse 1, 4500 Solothurn (Adresse)') ... FAIL
+
+======================================================================
+FAIL: test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) (typed='Mühlegasse 1 Solothurn', declared='Mühlegasse 1 Solothurn', label='Mühlegasse 1, 4500 Solothurn (Adresse)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/app/test_chat.py", line 835, in test_feature_query_accepts_canonically_equivalent_addresses
+    self.assertEqual(response.status_code, 200, response.json())
+AssertionError: 502 != 200 : {'detail': 'invalidModelResponse'}
+
+======================================================================
+FAIL: test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) (typed='Mühlegasse 1 Solothurn', declared='Mühlegasse 1 Solothurn', label='Mühlegasse 1, 4500 Solothurn (Adresse)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/app/test_chat.py", line 835, in test_feature_query_accepts_canonically_equivalent_addresses
+    self.assertEqual(response.status_code, 200, response.json())
+AssertionError: 502 != 200 : {'detail': 'invalidModelResponse'}
+
+======================================================================
+FAIL: test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) (typed='Mühlegasse 1 Solothurn', declared='Mühlegasse 1 Solothurn', label='Mühlegasse 1, 4500 Solothurn (Adresse)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/app/test_chat.py", line 838, in test_feature_query_accepts_canonically_equivalent_addresses
+    self.assertEqual(result.get("data"), {"type": "feature_results", "dataset_id": dataset,
+AssertionError: None != {'type': 'feature_results', 'dataset_id':[93 chars]alse} : {'intent': 1, 'target': 'fixture.fach.gebiet Mühlegasse 1 Solothurn', 'dataset_id': 'fixture.fach.gebiet', 'clarification': {'message': 'Welche dieser Adressen meinst du? Mühlegasse 1, 4500 Solothurn (Adresse)'}, 'pending_id': 'cb0066f6ff344c3ab7054e44161acede'}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.048s
+
+FAILED (failures=3)
+[0m$ [0mdocker run --rm --network none --mount type=bind,source="$PWD/assistant",target=/app,readonly qwc2-ai-assistant-assistant:latest python -B -m unittest -v test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses
+test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:10.387+00:00", "status": 200, "duration_ms": 20.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:10.392+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:10.396+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:10.400+00:00", "status": 200, "duration_ms": 2.4}
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.045s
+
+OK
+> build · deepseek-flash
+[0m$ [0mdocker run --rm --network none --mount type=bind,source="$PWD/../basis/assistant",target=/app,readonly qwc2-ai-assistant-assistant:latest python -B -m unittest -v test_chat.ChatTests.test_address_choice_is_shared_by_navigation_direct_geo_and_feature_query test_chat.ChatTests.test_feature_query_uses_verified_address_and_dataset_without_map_action test_chat.ChatTests.test_feature_query_cannot_reduce_a_compound_to_another_dataset_title test_chat.ChatTests.test_geo_address_matches_the_exact_house_number test_chat.ChatTests.test_direct_lv95_zoom_validates_numeric_bounds_and_scale test_chat.ChatTests.test_feature_title_number_and_click_use_the_same_stored_address test_chat.ChatTests.test_feature_topic_correction_keeps_the_new_address_and_reopens_dataset_selection test_chat.ChatTests.test_feature_short_place_extends_only_its_own_saved_address test_chat.ChatTests.test_feature_point_and_dataset_can_be_completed_in_either_order test_chat.ChatTests.test_feature_address_correction_and_coordinate_completion_use_only_the_new_point test_chat.ChatTests.test_feature_continuation_survives_unrelated_turns_without_history test_chat.ChatTests.test_feature_choice_checks_ambiguous_tasks_and_duplicate_titles test_chat.ChatTests.test_feature_retry_preserves_selection_and_does_not_repeat_successful_sibling test_chat.ChatTests.test_resume_address_without_prior_search_uses_the_clarified_address test_chat.ChatTests.test_failed_resumed_lookup_keeps_pending_and_independent_map_read test_chat.ChatTests.test_feature_status_keeps_dataset_point_and_partial_attributes test_chat.ChatTests.test_chat_rejects_browser_proof_and_prompt_overrides 2>&1 | tail -50
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:14.972+00:00", "status": 200, "duration_ms": 2.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:14.975+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:14.979+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:14.982+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:14.985+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:14.989+00:00", "status": 200, "duration_ms": 1.8}
+ok
+test_feature_choice_checks_ambiguous_tasks_and_duplicate_titles (test_chat.ChatTests.test_feature_choice_checks_ambiguous_tasks_and_duplicate_titles) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:14.994+00:00", "status": 200, "duration_ms": 3.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:14.999+00:00", "status": 200, "duration_ms": 2.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:15.002+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:15.006+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:15.010+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 0, "geo_calls": 0, "searches": 0, "error": "invalidSelection", "timestamp": "2026-12-12T17:23:15.011+00:00", "status": 409, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 0, "geo_calls": 0, "searches": 0, "error": "invalidSelection", "timestamp": "2026-12-12T17:23:15.013+00:00", "status": 409, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:15.016+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:15.019+00:00", "status": 200, "duration_ms": 1.6}
+ok
+test_feature_retry_preserves_selection_and_does_not_repeat_successful_sibling (test_chat.ChatTests.test_feature_retry_preserves_selection_and_does_not_repeat_successful_sibling) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:23:15.024+00:00", "status": 200, "duration_ms": 2.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:15.027+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:15.031+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:15.035+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:15.040+00:00", "status": 200, "duration_ms": 2.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T17:23:15.043+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:15.047+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:15.051+00:00", "status": 200, "duration_ms": 2.0}
+ok
+test_resume_address_without_prior_search_uses_the_clarified_address (test_chat.ChatTests.test_resume_address_without_prior_search_uses_the_clarified_address) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.059+00:00", "status": 200, "duration_ms": 3.5}
+ok
+test_failed_resumed_lookup_keeps_pending_and_independent_map_read (test_chat.ChatTests.test_failed_resumed_lookup_keeps_pending_and_independent_map_read) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.066+00:00", "status": 200, "duration_ms": 2.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.073+00:00", "status": 200, "duration_ms": 2.4}
+ok
+test_feature_status_keeps_dataset_point_and_partial_attributes (test_chat.ChatTests.test_feature_status_keeps_dataset_point_and_partial_attributes) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:15.080+00:00", "status": 200, "duration_ms": 2.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:15.087+00:00", "status": 200, "duration_ms": 2.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:15.096+00:00", "status": 200, "duration_ms": 3.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:15.101+00:00", "status": 200, "duration_ms": 2.1}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:15.106+00:00", "status": 200, "duration_ms": 2.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:15.110+00:00", "status": 200, "duration_ms": 2.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:15.116+00:00", "status": 200, "duration_ms": 2.6}
+ok
+test_chat_rejects_browser_proof_and_prompt_overrides (test_chat.ChatTests.test_chat_rejects_browser_proof_and_prompt_overrides) ... {"event": "assistant.request", "route": "/api/v1/chat", "error": "invalidConversation", "timestamp": "2026-12-12T17:23:15.120+00:00", "status": 400, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "error": "invalidConversation", "timestamp": "2026-12-12T17:23:15.124+00:00", "status": 400, "duration_ms": 0.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "error": "invalidConversation", "timestamp": "2026-12-12T17:23:15.129+00:00", "status": 400, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "error": "invalidConversation", "timestamp": "2026-12-12T17:23:15.131+00:00", "status": 400, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "error": "invalidConversation", "timestamp": "2026-12-12T17:23:15.135+00:00", "status": 400, "duration_ms": 0.4}
+ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.522s
+
+OK
+[0m$ [0mdocker run --rm --network none --mount type=bind,source="$PWD/assistant",target=/app,readonly qwc2-ai-assistant-assistant:latest python -B -m unittest -v test_chat 2>&1 | tail -80
+ok
+test_json_and_payload_limit (test_chat.ChatTests.test_json_and_payload_limit) ... {"event": "assistant.request", "route": "/api/v1/chat", "error": "jsonRequired", "timestamp": "2026-12-12T17:23:15.323+00:00", "status": 415, "duration_ms": 0.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "error": "requestTooLarge", "timestamp": "2026-12-12T17:23:15.328+00:00", "status": 413, "duration_ms": 0.8}
+ok
+test_layer_clarification_cannot_resume_an_unstated_list_number (test_chat.ChatTests.test_layer_clarification_cannot_resume_an_unstated_list_number) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.332+00:00", "status": 502, "duration_ms": 2.1}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.338+00:00", "status": 502, "duration_ms": 3.6}
+ok
+test_layer_ranking_can_only_return_ids_from_this_search (test_chat.ChatTests.test_layer_ranking_can_only_return_ids_from_this_search) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.347+00:00", "status": 200, "duration_ms": 5.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.353+00:00", "status": 200, "duration_ms": 3.5}
+ok
+test_layer_results_keep_both_topics_within_the_shared_list_limit (test_chat.ChatTests.test_layer_results_keep_both_topics_within_the_shared_list_limit) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 3, "geo_calls": 2, "searches": 2, "timestamp": "2026-12-12T17:23:15.362+00:00", "status": 200, "duration_ms": 5.8}
+ok
+test_malformed_provider_response_returns_a_stable_error (test_chat.ChatTests.test_malformed_provider_response_returns_a_stable_error) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.366+00:00", "status": 502, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.370+00:00", "status": 502, "duration_ms": 2.1}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.374+00:00", "status": 502, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.377+00:00", "status": 502, "duration_ms": 1.6}
+ok
+test_map_reads_are_ordered_commands_for_the_current_browser_state (test_chat.ChatTests.test_map_reads_are_ordered_commands_for_the_current_browser_state) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T17:23:15.381+00:00", "status": 200, "duration_ms": 1.6}
+ok
+test_missing_catalog_count_is_neither_unique_nor_a_confirmed_empty_search (test_chat.ChatTests.test_missing_catalog_count_is_neither_unique_nor_a_confirmed_empty_search) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.385+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.388+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.392+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.397+00:00", "status": 200, "duration_ms": 1.7}
+ok
+test_numbered_layer_context_requires_a_verified_catalog_entry (test_chat.ChatTests.test_numbered_layer_context_requires_a_verified_catalog_entry) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:15.400+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:15.404+00:00", "status": 200, "duration_ms": 1.6}
+ok
+test_object_names_follow_the_published_label_formats (test_chat.ChatTests.test_object_names_follow_the_published_label_formats) ... {"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:23:15.407+00:00", "status": 200, "duration_ms": 0.7}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:23:15.409+00:00", "status": 200, "duration_ms": 0.7}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:23:15.413+00:00", "status": 200, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:23:15.415+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:23:15.417+00:00", "status": 200, "duration_ms": 0.4}
+ok
+test_object_navigation_does_not_use_incomplete_or_invalid_geo_evidence (test_chat.ChatTests.test_object_navigation_does_not_use_incomplete_or_invalid_geo_evidence) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.420+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.424+00:00", "status": 200, "duration_ms": 1.9}
+ok
+test_object_search_shows_candidates_without_navigating (test_chat.ChatTests.test_object_search_shows_candidates_without_navigating) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.429+00:00", "status": 200, "duration_ms": 1.9}
+ok
+test_object_search_uses_live_theme_scope_and_rejects_other_filters (test_chat.ChatTests.test_object_search_uses_live_theme_scope_and_rejects_other_filters) ... {"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:23:15.431+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/geo", "error": "invalidTool", "timestamp": "2026-12-12T17:23:15.433+00:00", "status": 400, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "error": "invalidTool", "timestamp": "2026-12-12T17:23:15.435+00:00", "status": 400, "duration_ms": 0.5}
+ok
+test_provider_cannot_emit_commands_or_fabricate_geo_evidence (test_chat.ChatTests.test_provider_cannot_emit_commands_or_fabricate_geo_evidence) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.438+00:00", "status": 502, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.442+00:00", "status": 502, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.446+00:00", "status": 502, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.449+00:00", "status": 502, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T17:23:15.452+00:00", "status": 502, "duration_ms": 1.8}
+ok
+test_ranking_cannot_create_certainty_or_lose_original_choices (test_chat.ChatTests.test_ranking_cannot_create_certainty_or_lose_original_choices) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.459+00:00", "status": 200, "duration_ms": 5.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.465+00:00", "status": 200, "duration_ms": 2.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.470+00:00", "status": 200, "duration_ms": 2.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.478+00:00", "status": 200, "duration_ms": 5.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.486+00:00", "status": 200, "duration_ms": 4.1}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.501+00:00", "status": 200, "duration_ms": 7.9}
+ok
+test_related_search_term_still_requires_relevance_to_primary_topic (test_chat.ChatTests.test_related_search_term_still_requires_relevance_to_primary_topic) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 2, "searches": 2, "timestamp": "2026-12-12T17:23:15.535+00:00", "status": 200, "duration_ms": 13.3}
+ok
+test_resume_address_without_prior_search_uses_the_clarified_address (test_chat.ChatTests.test_resume_address_without_prior_search_uses_the_clarified_address) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.550+00:00", "status": 200, "duration_ms": 4.5}
+ok
+test_resumed_and_new_clarifications_stay_within_pending_limit (test_chat.ChatTests.test_resumed_and_new_clarifications_stay_within_pending_limit) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T17:23:15.569+00:00", "status": 200, "duration_ms": 9.9}
+ok
+test_server_limits_searches_per_turn (test_chat.ChatTests.test_server_limits_searches_per_turn) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 3, "searches": 3, "timestamp": "2026-12-12T17:23:15.590+00:00", "status": 200, "duration_ms": 5.5}
+ok
+test_timeout_auth_rate_limit_server_failure_and_tool_support_hide_upstream (test_chat.ChatTests.test_timeout_auth_rate_limit_server_failure_and_tool_support_hide_upstream) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerTimeout", "timestamp": "2026-12-12T17:23:15.598+00:00", "status": 504, "duration_ms": 2.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerUnavailable", "timestamp": "2026-12-12T17:23:15.616+00:00", "status": 502, "duration_ms": 10.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerAuthentication", "timestamp": "2026-12-12T17:23:15.634+00:00", "status": 502, "duration_ms": 8.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerRateLimit", "timestamp": "2026-12-12T17:23:15.645+00:00", "status": 429, "duration_ms": 3.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerUnavailable", "timestamp": "2026-12-12T17:23:15.649+00:00", "status": 502, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerToolSupport", "timestamp": "2026-12-12T17:23:15.652+00:00", "status": 502, "duration_ms": 1.7}
+ok
+test_truncated_object_label_cannot_establish_an_exact_match (test_chat.ChatTests.test_truncated_object_label_cannot_establish_an_exact_match) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.657+00:00", "status": 200, "duration_ms": 2.0}
+ok
+test_unrelated_parcel_does_not_confirm_requested_number (test_chat.ChatTests.test_unrelated_parcel_does_not_confirm_requested_number) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.661+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:15.665+00:00", "status": 200, "duration_ms": 1.6}
+ok
+
+----------------------------------------------------------------------
+Ran 50 tests in 1.058s
+
+OK
+> build · deepseek-flash
+[0m→ [0mRead assistant/test_chat.py [90m[limit=140, offset=1054][0m
+[0m→ [0mRead assistant/test_chat.py [90m[limit=250, offset=126][0m
+> build · deepseek-flash
+[0m✱ [0mGrep "layer_result|feature_result" [90min . · 34 matches[0m
+[0m✱ [0mGrep "normalize\(|casefold\(\)|object_words|address_fields" [90min assistant · 37 matches[0m
+> build · deepseek-flash
+[0m$ [0mgit show 0585a05:docs/review.md | tail -60 && ls docs/reviews 2>/dev/null | tail -20
+einer QWC2-Themenkatalogaktualisierung. Die Korrektur schliesst die
+Datensatzauswahl bei festgelegtem Datensatz ab und begrenzt die
+Invalidierung auf einen tatsächlichen Themenwechsel.
+Die Nachprüfung von `6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94`
+ergab **PASS**, Exit 0, und wiederholte beide Offline-Suiten. Ein weiterer
+gezielter Fix schützt den gewählten Datensatz, wenn das Modell beim
+Ergänzen des Orts einen Suchbegriff mitliefert.
+Die abschliessende Nachprüfung von `fd2537e87f042cfaf859ef22324bc341722d0eba`
+ergab **PASS**, Exit 0, mit dem Einzeltest, 47 Python-Tests und
+zusätzlichen Gegenproben zum Fortsetzungsumfang. Dies war der Funktionsstand
+der ersten P2-Abgabe. Danach folgten Testformatierung und Dokumentation.
+
+Lokal bestanden 47 Python- und 45 Node-Tests, ESLint, Produktionsbuild,
+`git diff --check`, die kontrollierten QWC2-Abläufe und drei echte
+Infomaniak-/Solothurn-Dialoge. Der Live-Klick benötigte null Modellaufrufe
+und liess Layerliste und Kartenausschnitt gleich.
+[P2-Bericht und Originalausgaben](p2-dialogfortsetzung.md)
+
+### P2-Abschluss · Thema, Adresse und Abbruch
+
+Basis `d9543e1739f10bd754b67abbb9c721b8bd196eb0`.
+OpenCode 2.0.28 mit `deepseek/deepseek-flash` über die direkte DeepSeek API
+prüfte zuerst `08feed4c1e3a295e150884bdb766794c048ca0d4`. **FAIL** wegen
+eines alten Fachabrufs bei einer teilweise deklarierten Themenkorrektur
+nach Auswahl per Datensatz-ID. Die Korrektur erhält die neue Adresse und
+fordert die fehlende Datensatzauswahl an. Der genaue Ablauf und der
+Exit-Status des Startskripts stehen im Bericht.
+
+Die Nachprüfung von `8c19d5de4ff38852415e9e8f936708bd57e60004` ergab
+**FAIL**, Exit 0, für die Variante «Stattdessen Bauzonen …» mit reiner
+Adressdeklaration. Die Prüfung von `a36c9b0d1febccefbb7ab265b59cb2faf29c2a3b`
+ergab **FAIL**, Exit 0, wegen fehlerhafter Klärung bei einer höflichen
+Ortsantwort oder einer Adresse mit einem unabhängigen Begleitauftrag.
+Die Korrektur prüft die ausdrückliche Änderung am betreffenden Teilauftrag.
+Die Nachprüfung von `240bf744477ec89954a1fc4abe9f3a194ece770d` ergab
+**FAIL**, Exit 0, weil ein Themenwechsel ohne Korrekturwort wieder zum alten
+Fachabruf führen konnte. Der zugehörige Regressionstest ist wieder enthalten.
+Die kurzen Ortsantworten und die Datensatzklärung werden gemeinsam geprüft.
+
+Die lokalen Nachweise umfassen 49 Python- und 46 Node-Tests, ESLint,
+Produktionsbuild, Diff-Prüfung, kontrollierte QWC2-Clientabläufe und einen
+echten Infomaniak-/Solothurn-Dialog zur Teiladresse am Klosterplatz 1.
+
+Die letzte Nachprüfung von `062f3e12987a4ee88f42c972db3d41176f68ecf4`
+ergab **PASS**, Exit 0. Alle gezielten Gegenproben, beide Testsuiten und die
+Diff-Prüfung bestanden. P2 ist zur Übernahme bereit. Der niedrige Hinweis
+zu weiteren Grußformeln bleibt im Abschlussnachtrag dokumentiert.
+[Abschlussnachtrag und Originalausgaben](p2-dialogfortsetzung.md#abschluss-der-drei-fortsetzungsfehler)
+
+### P2-Auswahlkorrektur nach `datasetUnavailable`
+
+Basis `c1713668e1b51ea138d0d282cbdb255f0aa80613`, geprüfter Funktionscommit
+`a27932e3260fb09b9b5fb08b855379d70c05b108`. **PASS**, CLI-Exit 0, mit
+OpenCode 2.0.28 und `deepseek/deepseek-flash` über die direkte DeepSeek API.
+Die Regression am Chatendpunkt scheiterte auf der Basis und bestand mit
+der Korrektur. Lokal und im unabhängigen Review bestanden alle sieben
+gezielten Chat-Tests, 49 Python-Tests und die Diff-Prüfung. Ein vollständig
+als Korrekturziel genannter, eindeutig gebundener Kandidat wird am gespeicherten
+Punkt abgefragt. P2 ist zur Übernahme bereit.
+[Nachweise, Aufruf und Originalausgabe](p2-dialogfortsetzung.md#auswahlkorrektur-nach-datasetunavailable)
+p1-15ed8c4.txt
+p1-32b8f25-abbruch.txt
+p1-32b8f25.txt
+p1-3868a55.txt
+p1-abschluss-8fc472b.txt
+p2-6f6232c.txt
+p2-abschluss-062f3e1.txt
+p2-abschluss-08feed4.txt
+p2-abschluss-240bf74.txt
+p2-abschluss-8c19d5d.txt
+p2-abschluss-a36c9b0.txt
+p2-auswahlkorrektur-a27932e.txt
+p2-d648f86.txt
+p2-fd2537e.txt
+[0m$ [0mgit diff e4314a6 0585a05 -- docs || true; git log --oneline --all --decorate -12
+0585a05 (HEAD, origin/refactor/p3-fachliche-tools, origin/HEAD, refactor/p3-fachliche-tools) Separate point feature queries and normalize address text
+e4314a6 (origin/main) Merge P2 Dialogfortsetzung
+ecda63f (origin/feat/p2-dialogfortsetzung) Document P2 dataset selection review
+a27932e Keep a bound dataset replacement after an unavailable result
+c171366 Record the final P2 regressions and independent reviews
+062f3e1 Clarify an extra topic even without a correction marker
+240bf74 Keep polite point replies and sibling intents scoped
+a36c9b0 Require a clear point-only reply before retaining the dataset
+8c19d5d Clarify incomplete topic corrections and separate replacement addresses
+08feed4 Complete P2 topic, address and cancellation continuations
+d9543e1 Record P2 acceptance and independent OpenCode reviews
+094b4ab Apply ESLint spacing to the conversation test
+> build · deepseek-flash
+[0m$ [0mgit diff --numstat e4314a66b0af4b78c215854e2d55e72217a68b1b 0585a05d619da8d78656dbfc7d396c8deab888c8 && git status --porcelain && git rev-parse e4314a66b0af4b78c215854e2d55e72217a68b1b 0585a05d619da8d78656dbfc7d396c8deab888c8
+50	40	assistant/app.py
+3	2	assistant/intents.py
+36	1	assistant/test_chat.py
+e4314a66b0af4b78c215854e2d55e72217a68b1b
+0585a05d619da8d78656dbfc7d396c8deab888c8
+[0m$ [0mdocker run --rm --network none --mount type=bind,source="$PWD/../basis/assistant",target=/app,readonly qwc2-ai-assistant-assistant:latest python -B -m unittest -v test_chat 2>&1 | tail -40
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerUnavailable", "timestamp": "2026-12-12T17:23:50.220+00:00", "status": 502, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerAuthentication", "timestamp": "2026-12-12T17:23:50.223+00:00", "status": 502, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerRateLimit", "timestamp": "2026-12-12T17:23:50.226+00:00", "status": 429, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerUnavailable", "timestamp": "2026-12-12T17:23:50.229+00:00", "status": 502, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerToolSupport", "timestamp": "2026-12-12T17:23:50.232+00:00", "status": 502, "duration_ms": 1.4}
+ok
+test_truncated_object_label_cannot_establish_an_exact_match (test_chat.ChatTests.test_truncated_object_label_cannot_establish_an_exact_match) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:50.236+00:00", "status": 200, "duration_ms": 1.7}
+ok
+test_unrelated_parcel_does_not_confirm_requested_number (test_chat.ChatTests.test_unrelated_parcel_does_not_confirm_requested_number) ... {"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:50.240+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T17:23:50.244+00:00", "status": 200, "duration_ms": 1.7}
+ok
+
+======================================================================
+FAIL: test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) (typed='Mühlegasse 1 Solothurn', declared='Mühlegasse 1 Solothurn', label='Mühlegasse 1, 4500 Solothurn (Adresse)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/app/test_chat.py", line 835, in test_feature_query_accepts_canonically_equivalent_addresses
+    self.assertEqual(response.status_code, 200, response.json())
+AssertionError: 502 != 200 : {'detail': 'invalidModelResponse'}
+
+======================================================================
+FAIL: test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) (typed='Mühlegasse 1 Solothurn', declared='Mühlegasse 1 Solothurn', label='Mühlegasse 1, 4500 Solothurn (Adresse)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/app/test_chat.py", line 835, in test_feature_query_accepts_canonically_equivalent_addresses
+    self.assertEqual(response.status_code, 200, response.json())
+AssertionError: 502 != 200 : {'detail': 'invalidModelResponse'}
+
+======================================================================
+FAIL: test_feature_query_accepts_canonically_equivalent_addresses (test_chat.ChatTests.test_feature_query_accepts_canonically_equivalent_addresses) (typed='Mühlegasse 1 Solothurn', declared='Mühlegasse 1 Solothurn', label='Mühlegasse 1, 4500 Solothurn (Adresse)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/app/test_chat.py", line 838, in test_feature_query_accepts_canonically_equivalent_addresses
+    self.assertEqual(result.get("data"), {"type": "feature_results", "dataset_id": dataset,
+AssertionError: None != {'type': 'feature_results', 'dataset_id':[93 chars]alse} : {'intent': 1, 'target': 'fixture.fach.gebiet Mühlegasse 1 Solothurn', 'dataset_id': 'fixture.fach.gebiet', 'clarification': {'message': 'Welche dieser Adressen meinst du? Mühlegasse 1, 4500 Solothurn (Adresse)'}, 'pending_id': 'a2bc9b7164ca431694eeabe9ef1c7e96'}
+
+----------------------------------------------------------------------
+Ran 50 tests in 0.827s
+
+FAILED (failures=3)
+> build · deepseek-flash
+[0m$ [0mgit show --format=fuller --no-patch 0585a05d619da8d78656dbfc7d396c8deab888c8 && git show --format=fuller --no-patch e4314a66b0af4b78c215854e2d55e72217a68b1b
+commit 0585a05d619da8d78656dbfc7d396c8deab888c8
+Author:     edigonzales <2767800+edigonzales@users.noreply.github.com>
+AuthorDate: Sat Dec 12 18:21:52 2026 +0100
+Commit:     edigonzales <2767800+edigonzales@users.noreply.github.com>
+CommitDate: Sat Dec 12 18:21:52 2026 +0100
+
+    Separate point feature queries and normalize address text
+commit e4314a66b0af4b78c215854e2d55e72217a68b1b
+Merge: 68a877a ecda63f
+Author:     edigonzales <2767800+edigonzales@users.noreply.github.com>
+AuthorDate: Sat Dec 12 18:03:10 2026 +0100
+Commit:     edigonzales <2767800+edigonzales@users.noreply.github.com>
+CommitDate: Sat Dec 12 18:03:10 2026 +0100
+
+    Merge P2 Dialogfortsetzung
+[0m$ [0mopencode --version 2>/dev/null || true
+opencode v2.0.28
+> build · deepseek-flash
+[0m✱ [0mGrep "query_features" [90min assistant/app.py · 13 matches[0m
+> build · deepseek-flash
+[0m→ [0mRead assistant/app.py [90m[limit=70, offset=912][0m
+> build · deepseek-flash
+[0m$ [0mdocker run --rm --network none --mount type=bind,source="$PWD/../basis/assistant",target=/app,readonly qwc2-ai-assistant-assistant:latest python -B -m unittest test_chat.ChatTests.test_feature_query_uses_verified_address_and_dataset_without_map_action test_chat.ChatTests.test_address_choice_is_shared_by_navigation_direct_geo_and_feature_query 2>&1 | grep -E 'assistant.request|Ran|OK|FAILED'
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 3, "searches": 1, "timestamp": "2026-12-12T17:24:26.461+00:00", "status": 200, "duration_ms": 21.2}
+.{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.464+00:00", "status": 200, "duration_ms": 0.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 3, "searches": 1, "timestamp": "2026-12-12T17:24:26.468+00:00", "status": 200, "duration_ms": 2.1}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.470+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.475+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.477+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.481+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.483+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.486+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.489+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.492+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.494+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.498+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.500+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.504+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.506+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.510+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.512+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.516+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.518+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.522+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.524+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.528+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.530+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.534+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.536+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.539+00:00", "status": 200, "duration_ms": 1.8}
+Ran 2 tests in 0.109s
+OK
+[0m$ [0mdocker run --rm --network none --mount type=bind,source="$PWD/assistant",target=/app,readonly qwc2-ai-assistant-assistant:latest python -B -m unittest test_chat.ChatTests.test_feature_query_uses_verified_address_and_dataset_without_map_action test_chat.ChatTests.test_address_choice_is_shared_by_navigation_direct_geo_and_feature_query 2>&1 | grep -E 'assistant.request|Ran|OK|FAILED'
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 3, "searches": 1, "timestamp": "2026-12-12T17:24:26.460+00:00", "status": 200, "duration_ms": 19.7}
+.{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.464+00:00", "status": 200, "duration_ms": 0.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 3, "searches": 1, "timestamp": "2026-12-12T17:24:26.467+00:00", "status": 200, "duration_ms": 2.1}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.469+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.474+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.477+00:00", "status": 200, "duration_ms": 0.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.481+00:00", "status": 200, "duration_ms": 2.1}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.483+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.487+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.490+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.493+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.496+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.499+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.501+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.505+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.508+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.512+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.515+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.518+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.521+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.525+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.528+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.531+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.534+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.537+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T17:24:26.540+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T17:24:26.544+00:00", "status": 200, "duration_ms": 2.5}
+Ran 2 tests in 0.114s
+OK
+> build · deepseek-flash
+## Urteil
+
+**PASS** für den Funktionscommit `0585a05d619da8d78656dbfc7d396c8deab888c8` gegen die Basis `e4314a66b0af4b78c215854e2d55e72217a68b1b`.
+
+Geprüft in OpenCode **v2.0.28** mit **`deepseek/deepseek-flash`**. Der Checkout steht sauber auf dem Funktions-SHA; der Diff umfasst ausschliesslich `assistant/app.py`, `assistant/intents.py` und `assistant/test_chat.py`. `git diff --check` ist fehlerfrei.
+
+## Selbst ausgeführte Prüfungen
+
+Alle Ergebnisse stammen aus eigenen Läufen mit dem vorhandenen Image `qwc2-ai-assistant-assistant:latest`, ohne Netzwerk. Es wurden keine fremden Nachweise übernommen.
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Vollständige Python-Suite auf Funktionsstand | **50/50 Tests OK** |
+| Vollständige Python-Suite auf Basis, mit Testdatei des Funktionscommits | **49/50 Testmethoden OK**; nur die neue Unicode-Methode scheitert, in 3 von 4 Varianten |
+| Unicode-Regression auf Funktionsstand | **OK** |
+| Unicode-Regression auf Basis | **FAIL** wie erwartet |
+| Adressparität `test_address_choice_is_shared_by_navigation_direct_geo_and_feature_query` | auf Basis und Funktionsstand **OK** |
+| Fachabfrage ohne Kartenaktion `test_feature_query_uses_verified_address_and_dataset_without_map_action` | auf Basis und Funktionsstand **OK** |
+| Herkunfts-/Fortsetzungsgegenproben, u. a. `test_geo_address_matches_the_exact_house_number`, `test_feature_query_cannot_reduce_a_compound_to_another_dataset_title`, P2-Fortsetzungstests | **OK** |
+| `git diff --check` | **OK**, Exit 0 |
+
+Die Aufrufzahlen der normalen NFC-Fälle sind auf Basis und Funktionsstand identisch: In den beiden verglichenen Tests jeweils gleiche `model_calls`, `geo_calls` und `searches`. Die neuen Unicode-Varianten benötigen ebenfalls genau **1 Modellaufruf und 2 Geo-Aufrufe** wie die NFC-Entsprechung.
+
+### Unicode-Nachweis im Detail
+
+Auf der Basis:
+
+- Eingabe NFD, Deklaration NFC → `502 invalidModelResponse`
+- Eingabe NFC, Deklaration NFD → `502 invalidModelResponse`
+- Dienstlabel NFD → `200`, aber Rückfrage «Welche dieser Adressen meinst du?» und **kein** Fachresultat
+- NFC/NFC/NFC → OK
+
+Auf dem Funktionsstand bestehen alle vier Varianten. Der Test prüft nicht nur Antworttexte, sondern auch:
+
+- Adresssuche mit `searchtext` in NFC, `filter` Adresslayer und `limit=25`
+- Data-Service-Pfad `fixture.fach.gebiet`
+- `filter_geom` mit demselben Punkt `[2607600, 1228517]` und EPSG:2056
+- leeres Fachresultat, kein `command`, kein `pending`
+- exakt 1 Modell- und 2 Geo-Aufrufe
+
+## Bewertung der beiden Änderungen
+
+### 1. Direkter Fachpfad
+
+`feature_result()` übernimmt den bisherigen `query_features`-Ablauf vollständig. `layer_result()` enthält keine Punkt-Fachabfrage mehr; der Intent wird in `run_intent()` ausdrücklich getrennt geroutet.
+
+Die gemeinsame Auswahl über `layer_candidates()` und die Ortsauflösung über `chat_lookup("resolve_location")` bleiben erhalten. Es gibt keinen zusätzlichen `get_layer_details`-Aufruf, kein Kartenkommando und keine neue Zustandsverwaltung. Rückfragen, `address_completion`, Ergebnisvertrag und Fehler-/Pending-Semantik sind unverändert. Die Grenzen laufen weiterhin über `chat_lookup`; der neue Pfad umgeht keine Zähler. Die vollständige Suite bestätigt die P1/P2-Regressionen.
+
+### 2. NFC-Normalisierung
+
+Die Änderung ist eng begrenzt auf `object_words()`, `address_fields()` und den an den Ortsdienst gesendeten Suchtext in `object_search_text()`. Es wird ausschliesslich `unicodedata.normalize("NFC", ...)` verwendet; kein NFKC, keine Akzententfernung, keine Transliteration, keine neue Wortliste oder Sprachheuristik.
+
+Technische IDs, Koordinaten, Hausnummern und Auswahlreferenzen werden weiterhin an den unveränderten Stellen geprüft. Die neuen Varianten durchlaufen denselben Fachablauf wie ihre NFC-Entsprechung. Eine semantische Lockerung ist im Diff nicht erkennbar.
+
+## Hinweise ohne blockierende Wirkung
+
+1. **`assistant/test_chat.py:910`**  
+   Der zusätzliche Fall `{"easting": 2605900}` gehört nicht zu P3. Wegen `{**args, **invalid}` bleibt `northing` gesetzt; getestet wird damit eine nicht zur Zielnennung passende Ostkoordinate, nicht eine fehlende Nordkoordinate. Keine Produktwirkung. Kleinste Korrektur: Fall entfernen oder separat als echte fehlende Koordinate formulieren.
+
+2. **Dokumentation am exakten SHA**  
+   `docs/review.md` enthält auf `0585a05` noch keinen P3-Eintrag, und unter `docs/reviews/` liegt noch keine P3-Originalausgabe. Das ist kein funktionaler Defekt; der Auftrag erlaubt einen anschliessenden reinen Dokumentationscommit. Dieser sollte den reviewed SHA, das PASS und die Rohausgabe aufnehmen.
+
+3. **Resthinweis ausserhalb des belegten Adresspfads**  
+   Die exakte Titelzuordnung in `layer_candidates()` (`assistant/app.py:688` und `:696`) vergleicht weiterhin `query.casefold()` direkt mit `layer["title"].casefold()`. Kanonische Varianten von **Katalogtiteln** werden dort also nicht zusammengeführt. Das betrifft nicht den belegten Adressfall und ist kein P3-Blocker, aber eine spätere Prüflücke, falls «Dienstlabel» auch Layertitel umfassen soll.
+
+## Offene Prüflücken
+
+- Kein Live-Test gegen Infomaniak, Solothurner Dienste und QWC2 in diesem Review; laut Auftrag werden Live-Dienste separat geprüft.
+- Keine Node-/Frontend-Tests ausgeführt; der Diff ändert kein Frontend.
+- Die NFC-Regression deckt den kontrollierten Adressfall und die drei Darstellungsvarianten ab. Weitere Unicode-Zeichen oder Katalogtitel wurden nicht zusätzlich kampagnenartig geprüft.
