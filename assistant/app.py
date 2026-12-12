@@ -295,7 +295,10 @@ async def find_objects(query, selected):
         if source not in selected:
             continue
         returned[source] += 1
-        label = geo_text(hit.get("display"), 160)
+        label = geo_text(hit.get("display"), 161)
+        if len(label) > 160:
+            partial = True
+            label = label[:159] + "…"
         if not label:
             raise HTTPException(502, "invalidLocation")
         category = counts.get(source, {}).get("type", "")
@@ -339,8 +342,8 @@ async def search_layers(query):
     # A complete empty response has an explicit empty facet list.
     partial = "result_counts" not in data
     if raw or counts:
-        partial = (len(counts) != 1 or counts[0].get("dataproduct_id") != "foreground"
-                   or type(counts[0].get("count")) is not int or counts[0]["count"] != len(raw))
+        totals = [row.get("count") for row in counts if row.get("dataproduct_id") == "foreground"]
+        partial = len(totals) != 1 or type(totals[0]) is not int or totals[0] != len(raw)
     roots, children = [], []
     pending = [(row.get("dataproduct"), "") for row in raw]
     words = re.findall(r"\w+", term.casefold())

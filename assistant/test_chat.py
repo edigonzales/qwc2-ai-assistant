@@ -675,6 +675,17 @@ class ChatTests(unittest.TestCase):
                     self.assertIn("clarification", navigation)
                     self.assertIn("clarification", features)
 
+    def test_truncated_object_label_cannot_establish_an_exact_match(self):
+        address = "Testweg 1 " + "A" * 150
+        hit = object_hit(address_layer, address + "B (Adresse)", [2607600, 1228517] * 2)
+        body = {"results": [hit], "result_counts": [{"dataproduct_id": address_layer, "count": 1}]}
+        with patch("app.object_filters", return_value=[address_layer]), patch("app.get_geo", return_value=body):
+            result, = self.send({"message": address}, model(
+                intent("zoom_to_result", address, args={"query": address}))).json()["results"]
+            self.assertTrue(result["data"]["partial"])
+            self.assertTrue(result["data"]["candidates"][0]["label"].endswith("…"))
+            self.assertNotIn("command", result)
+
     def test_address_scope_ignores_a_foreign_feature_but_not_malformed_rows(self):
         foreign = object_filters[6]
         body = {"results": [object_hit(address_layer, "Testweg 1, 4500 Solothurn (Adresse)", [2607600, 1228517] * 2),
@@ -719,6 +730,7 @@ class ChatTests(unittest.TestCase):
             geo.assert_not_called()
         rows = [layer_hit("test.a", "Wasser"), layer_hit("test.b", "Trinkwasser")]
         catalog = layer_search(rows)
+        catalog["result_counts"].append({"dataproduct_id": "test.other", "count": 0})
         node = {"test.a": [{"name": "test.a", "title": "Wasser"}]}
         with patch("app.get_geo", side_effect=[catalog, node]):
             result, = self.send({"message": "Lade Layer Wasser"},
