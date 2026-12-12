@@ -2,6 +2,7 @@ import limits from '../../../../shared/limits.json' with {type: 'json'};
 
 export function errorLabel(LocaleUtils, code) {
     switch (code) {
+    case 'cancelled': return LocaleUtils.tr('aichat.error.cancelled');
     case 'modelNotConfigured': return LocaleUtils.tr('aichat.error.config');
     case 'providerAuthentication': return LocaleUtils.tr('aichat.error.authentication');
     case 'providerRateLimit': return LocaleUtils.tr('aichat.error.rate');
@@ -108,7 +109,8 @@ export function presentTurn(LocaleUtils, response, turn, followUp = []) {
             presented = [...(presented || []), ...data.layers.map(layer => ({...layer, action, choice, subject}))];
             if (data.ranking_error) lines.push(LocaleUtils.tr('aichat.rankingFailed'));
             if (data.layers.length) lines.push(LocaleUtils.tr('aichat.found', data.layers.length));
-            else if (!data.partial) lines.push(LocaleUtils.tr('aichat.noResults'));
+            else if (data.partial === false) lines.push(LocaleUtils.tr('aichat.noResults'));
+            else if (!data.partial) lines.push(LocaleUtils.tr('aichat.incomplete'));
         } else if (data?.type === 'object_results') {
             objectRows = [...(objectRows || []), ...data.candidates.map(row => ({...row, intent, subject}))];
             if (!command) {

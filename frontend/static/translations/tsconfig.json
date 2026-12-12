@@ -11,6 +11,7 @@
     "aichat.clear",
     "aichat.details",
     "aichat.error.authentication",
+    "aichat.error.cancelled",
     "aichat.error.catalog",
     "aichat.error.catalogResponse",
     "aichat.error.config",

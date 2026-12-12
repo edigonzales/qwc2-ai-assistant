@@ -10,6 +10,7 @@
       "details": "Details",
       "error": {
         "authentication": "Infomaniak lehnt den Token oder die Produkt-ID ab.",
+        "cancelled": "Abgebrochen. Keine Bestätigung für diese Kartenaktion.",
         "catalog": "Die Kartensuche oder die Layerinformationen sind gerade nicht verfügbar.",
         "catalogResponse": "Die Antwort zur Kartenebene konnte nicht gelesen werden.",
         "config": "Für den Chat fehlen Infomaniak-Einstellungen in der lokalen .env.",
@@ -44,7 +45,7 @@
       "noAttributes": "Keine verwertbaren Attribute.",
       "noFeatures": "Keine Treffer im Datensatz {0} am abgefragten Punkt.",
       "noObjects": "Keine passenden Orte oder Objekte gefunden.",
-      "noResults": "Im Katalog war kein passender Layer erkennbar. Versuche es mit einem präziseren Thema oder Fachbegriff.",
+      "noResults": "Im Katalog war kein passender Layer erkennbar.",
       "noVisibleLayers": "Es sind keine Themenlayer sichtbar.",
       "objectResults": "Gefundene Orte und Objekte",
       "objectShown": "«{0}» wird auf der Karte angezeigt (1:{1}).",

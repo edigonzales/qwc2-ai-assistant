@@ -54,6 +54,11 @@ def layer_hit(ident, title):
     return {"dataproduct": {"dataproduct_id": ident, "display": title}}
 
 
+def layer_search(rows):
+    counts = [{"dataproduct_id": "foreground", "count": len(rows)}] if rows else []
+    return {"results": rows, "result_counts": counts}
+
+
 class ChatTests(unittest.TestCase):
     def setUp(self):
         self.api = TestClient(app, base_url="http://127.0.0.1")
@@ -280,7 +285,7 @@ class ChatTests(unittest.TestCase):
                 self.assertEqual(params, {"filter": layer})
                 return {layer: [{"name": layer, "title": "Altlasten"}]}
             if params["searchtext"] == "Karte: Altlasten":
-                return {"results": [layer_hit(layer, "Altlasten")]}
+                return layer_search([layer_hit(layer, "Altlasten")])
             return {"results": hits, "result_counts": [{"dataproduct_id": parcel, "count": 2}]}
 
         with patch("app.object_filters", return_value=[parcel]), patch("app.get_geo", side_effect=geo) as upstream:
@@ -409,7 +414,7 @@ class ChatTests(unittest.TestCase):
         async def geo(path, params, *errors):
             if path == "/api/search/v2/fts/":
                 self.assertEqual(params["searchtext"], "Karte: Gewässerschutzbereiche")
-                return {"results": [layer_hit(dataset, "Gewässerschutzbereiche")]}
+                return layer_search([layer_hit(dataset, "Gewässerschutzbereiche")])
             if path == "/api/search/v2/":
                 self.assertEqual(params["searchtext"], "klosterplatz 1 solothurn")
                 self.assertEqual(params["filter"], address_layer)
@@ -420,8 +425,8 @@ class ChatTests(unittest.TestCase):
             return {"type": "FeatureCollection", "numberMatched": 0, "features": []}
 
         with patch("app.get_geo", side_effect=geo):
-            response = self.send({"message": "Welcher Gewässerschutzbereich gilt am Klosterplatz 1 in Solothurn?"}, model(
-                intent("query_features", "Gewässerschutzbereich gilt am Klosterplatz 1 in Solothurn",
+            response = self.send({"message": "Welche Gewässerschutzbereiche gelten am Klosterplatz 1 in Solothurn?"}, model(
+                intent("query_features", "Gewässerschutzbereiche gelten am Klosterplatz 1 in Solothurn",
                        args={"query": "Gewässerschutzbereiche", "address": "Klosterplatz 1 Solothurn"})
             ))
         self.assertEqual(response.status_code, 200)
@@ -556,7 +561,7 @@ class ChatTests(unittest.TestCase):
         declaration = intent("present_layer_results", "Wasser", args={"query": "Wasser"})
         payload = {"message": "Suche Karten zu Wasser"}
         for ids in [["water.two", "water.one"], ["water.invented"]]:
-            with self.subTest(ids=ids), patch("app.get_geo", return_value={"results": candidates}):
+            with self.subTest(ids=ids), patch("app.get_geo", return_value=layer_search(candidates)):
                 response = self.send(payload, model(declaration), httpx.Response(200, json=completion(
                     calls=[call("select_layers", {"ids": ids})]
                 )))
@@ -578,7 +583,7 @@ class ChatTests(unittest.TestCase):
         ids = {topic: ["shared", *(f"{topic.lower()}.{i}" for i in range(9))] for topic in topics}
 
         async def geo(path, params, *errors):
-            return {"results": [layer_hit(id, id) for id in ids[params["searchtext"].removeprefix("Karte: ")]]}
+            return layer_search([layer_hit(id, id) for id in ids[params["searchtext"].removeprefix("Karte: ")]])
 
         declaration = model(*(intent("present_layer_results", topic, args={"query": topic}) for topic in topics))
         rankings = [httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": ids[topic]})]))
@@ -596,7 +601,7 @@ class ChatTests(unittest.TestCase):
         intent_call = intent("present_layer_results", "Hochwassergefahr",
                              args={"query": "Hochwasser", "alternative": "Fliesstiefen"})
         ranking = httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": []})]))
-        catalog = [{"results": []}, {"results": [layer_hit("fixture.unrelated", "Anderes Thema")]}]
+        catalog = [layer_search([]), layer_search([layer_hit("fixture.unrelated", "Anderes Thema")])]
         with patch("app.get_geo", side_effect=catalog):
             response = self.send({"message": "Suche Karten zur Hochwassergefahr."}, model(intent_call), ranking)
         self.assertEqual(response.status_code, 200)
@@ -670,6 +675,20 @@ class ChatTests(unittest.TestCase):
                     self.assertIn("clarification", navigation)
                     self.assertIn("clarification", features)
 
+    def test_address_scope_ignores_a_foreign_feature_but_not_malformed_rows(self):
+        foreign = object_filters[6]
+        body = {"results": [object_hit(address_layer, "Testweg 1, 4500 Solothurn (Adresse)", [2607600, 1228517] * 2),
+                            object_hit(foreign, "Solothurn (Gemeinde)")],
+                "result_counts": [{"dataproduct_id": source, "count": 1} for source in [address_layer, foreign]]}
+        payload = {"name": "resolve_location", "args": {"address": "Testweg 1 Solothurn"}}
+        with patch("app.get_geo", return_value=body):
+            self.assertEqual(self.api.post("/api/v1/geo", json=payload).json()["status"], "resolved")
+            body["results"].pop(0)
+            body["result_counts"].pop(0)
+            self.assertTrue(self.api.post("/api/v1/geo", json=payload).json()["partial"])
+            body["results"].append({})
+            self.assertEqual(self.api.post("/api/v1/geo", json=payload).json()["detail"], "invalidLocation")
+
     def test_ranking_cannot_create_certainty_or_lose_original_choices(self):
         layers = [layer_hit("test.a", "Abwasser"), layer_hit("test.b", "Trinkwasser")]
         ranking = httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": ["test.b"]})]))
@@ -681,7 +700,7 @@ class ChatTests(unittest.TestCase):
             ("query_features", "Wasser", layers, [ranking]),
             ("add_layer", "Abwasser", [layers[0], layer_hit("test.b", "Abwasser")], [ranking]),
         ]:
-            with self.subTest(goal=goal, query=query), patch("app.get_geo", return_value={"results": rows}) as geo:
+            with self.subTest(goal=goal, query=query), patch("app.get_geo", return_value=layer_search(rows)) as geo:
                 self.requests.clear()
                 result, = self.send({"message": query}, model(intent(goal, query, args={"query": query})),
                                     *ranked).json()["results"]
@@ -699,7 +718,7 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(forged.json()["detail"], "invalidModelResponse")
             geo.assert_not_called()
         rows = [layer_hit("test.a", "Wasser"), layer_hit("test.b", "Trinkwasser")]
-        catalog = {"results": rows, "result_counts": [{"dataproduct_id": "foreground", "count": 2}]}
+        catalog = layer_search(rows)
         node = {"test.a": [{"name": "test.a", "title": "Wasser"}]}
         with patch("app.get_geo", side_effect=[catalog, node]):
             result, = self.send({"message": "Lade Layer Wasser"},
@@ -707,6 +726,26 @@ class ChatTests(unittest.TestCase):
                                 httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": ["test.b"]})]))
                                 ).json()["results"]
             self.assertEqual(result["command"]["layer"]["id"], "test.a")
+
+    def test_missing_catalog_count_is_neither_unique_nor_a_confirmed_empty_search(self):
+        rows = [layer_hit("test.water", "Wasser")]
+        for body in ({"results": []}, {"results": rows}, {"results": rows, "result_counts": []},
+                     {"results": rows, "result_counts": [{"dataproduct_id": "foreground", "count": -1}]}):
+            with self.subTest(body=body), patch("app.get_geo", side_effect=[body]):
+                result, = self.send({"message": "Lade Wasser"},
+                                    model(intent("add_layer", "Wasser", args={"query": "Wasser"}))).json()["results"]
+                self.assertTrue(result["data"]["partial"])
+                self.assertNotIn("command", result)
+
+    def test_feature_query_cannot_reduce_a_compound_to_another_dataset_title(self):
+        target = "Grundwasser 2607600 1228517"
+        args = {"query": "Wasser", "easting": 2607600, "northing": 1228517}
+        catalog = layer_search([layer_hit("test.water", "Wasser")])
+        with patch("app.get_geo", side_effect=[catalog]) as geo:
+            result, = self.send({"message": target}, model(intent("query_features", target, args=args))).json()["results"]
+            self.assertEqual(geo.call_count, 1)
+            self.assertIn("clarification", result)
+            self.assertEqual(result["data"]["type"], "layer_results")
 
     def test_chat_metadata_preserves_catalog_type_and_verified_id(self):
         for children, kind in [([], "layer"), ([{"name": "test.child"}], "layergroup")]:

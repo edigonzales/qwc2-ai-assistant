@@ -279,18 +279,21 @@ async def find_objects(query, selected):
         if not isinstance(row, dict):
             raise HTTPException(502, "invalidLocation")
         source, count = row.get("dataproduct_id"), row.get("count")
-        if source in selected:
-            if source in counts or type(count) is not int:
-                partial = True
-                continue
-            counts[source] = {"filter": source, "type": geo_text(row.get("filterword"), 50), "count": count}
+        if valid(source, CATALOG_ID) and source not in selected:
+            continue
+        if source not in selected or source in counts or type(count) is not int:
+            partial = True
+            continue
+        counts[source] = {"filter": source, "type": geo_text(row.get("filterword"), 50), "count": count}
 
     candidates, seen, exact = [], set(), []
     returned = dict.fromkeys(selected, 0)
     for row in raw[:limit]:
         hit = row.get("feature") if isinstance(row, dict) else None
-        if not isinstance(hit, dict) or (source := hit.get("dataproduct_id")) not in selected:
+        if not isinstance(hit, dict) or not valid(source := hit.get("dataproduct_id"), CATALOG_ID):
             raise HTTPException(502, "invalidLocation")
+        if source not in selected:
+            continue
         returned[source] += 1
         label = geo_text(hit.get("display"), 160)
         if not label:
@@ -315,6 +318,8 @@ async def find_objects(query, selected):
         if matches:
             exact.append(ref if bbox is not None else None)
     # Some facets report -1 when the limit prevents an exact count.
+    if (raw or raw_counts) and not counts:
+        partial = True
     partial |= any(counts.get(source, {}).get("count", 0) != amount for source, amount in returned.items())
     zoom_ref = exact[0] if len(exact) == 1 and not partial else None
     return {"query": term, "candidates": candidates, "counts": list(counts.values()), "partial": partial,
@@ -331,8 +336,11 @@ async def search_layers(query):
     counts = data.get("result_counts", [])
     if not isinstance(counts, list) or not all(isinstance(row, dict) for row in counts):
         raise HTTPException(502, "invalidCatalog")
-    totals = [row.get("count") for row in counts if row.get("dataproduct_id") == "foreground"]
-    partial = bool(totals and (type(totals[0]) is not int or totals != [len(raw)]))
+    # A complete empty response has an explicit empty facet list.
+    partial = "result_counts" not in data
+    if raw or counts:
+        partial = (len(counts) != 1 or counts[0].get("dataproduct_id") != "foreground"
+                   or type(counts[0].get("count")) is not int or counts[0]["count"] != len(raw))
     roots, children = [], []
     pending = [(row.get("dataproduct"), "") for row in raw]
     words = re.findall(r"\w+", term.casefold())
@@ -658,15 +666,25 @@ async def layer_candidates(request, result, intent):
                 data["layers"] = ranked + [layer for layer in layers if layer not in ranked]
     if not search and not data["partial"] and "ranking_error" not in data:
         term = " ".join(query.casefold().split())
-        target = re.sub(r"^(?:layer|karte|ebene) ", "", object_words(intent["target"]))
+        target = object_words(intent["target"])
+        words = object_words(term)
+        if goal == "query_features":
+            # The target also includes the address or coordinates. Never match part of a word.
+            requested = f" {words} " in f" {target} "
+        else:
+            requested = target == words or re.sub(r"^(?:layer|karte|ebene) ", "", target) == words
         exact = [layer for layer in layers if layer["title"].casefold() == term]
-        if len(exact) == 1 and (goal == "query_features" or object_words(term) == target):
+        if words and requested and len(exact) == 1:
             return exact[0]["id"]
 
     result["data"] = {"type": "layer_results", **data}
     if not search:
-        message = ("Bitte nenne die Datensatz-ID und den gewünschten Punkt." if goal == "query_features"
-                   else "Welchen Kartenlayer meinst du?")
+        if goal == "query_features":
+            message = "Bitte nenne die Datensatz-ID und den gewünschten Punkt."
+        elif layers:
+            message = "Welchen Kartenlayer meinst du?"
+        else:
+            message = "Kannst du den Layernamen präzisieren?"
         clarify(result, intent, message)
     return None
 

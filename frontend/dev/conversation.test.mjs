@@ -161,6 +161,15 @@ test('a Java-shaped reply without P1 context still displays data and executes co
     assert.equal(presented[0].id, 'test.one');
 });
 
+test('empty lists need explicit completeness to report no matches', () => {
+    for (const data of [{type: 'layer_results', layers: []}, {type: 'object_results', candidates: []}]) {
+        const {answer} = presentTurn(locale, {results: [{data}]});
+        assert.match(answer, /unvollständig/);
+        const complete = presentTurn(locale, {results: [{data: {...data, partial: false}}]});
+        assert.match(complete.answer, /kein passender|Keine passenden/);
+    }
+});
+
 test('no subsequent execution after theme switch or cancellation during a command', async() => {
     for (const abort of [false, true]) {
         const controller = new AbortController();
@@ -172,12 +181,12 @@ test('no subsequent execution after theme switch or cancellation during a comman
                 if (abort) controller.abort();
                 throw new Error('themeChanged');
             }});
-        if (abort) await assert.rejects(pending, {name: 'AbortError'});
-        else {
-            const response = await pending;
-            assert.deepEqual(response.results.map(row => row.error), ['themeChanged', 'themeChanged', 'invalidData']);
-            assert.doesNotMatch(presentTurn(locale, response).answer, /angezeigt/);
-        }
+        const response = await pending;
+        const reason = abort ? 'cancelled' : 'themeChanged';
+        assert.deepEqual(response.results.map(row => row.error), [reason, reason, 'invalidData']);
+        const {answer} = presentTurn(locale, response);
+        assert.doesNotMatch(answer, /angezeigt/);
+        assert.match(answer, /Geoabfrage konnte nicht gelesen werden/);
         assert.equal(calls, 1);
     }
 });

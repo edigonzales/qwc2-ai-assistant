@@ -51,6 +51,7 @@ export default function AIChatPlugin() {
     }
 
     function clear() {
+        nextMessage.current++;
         cancel();
         pendingIntents.current = null;
         setTurns([]);
@@ -90,7 +91,7 @@ export default function AIChatPlugin() {
                     if (store.getState().theme !== turnTheme) throw new Error('themeChanged');
                 }
             });
-            controller.signal.throwIfAborted();
+            if (turnKey !== nextMessage.current) return;
             const {answer, presented, objectRows, nextPending, confirmations, issue} =
                 presentTurn(LocaleUtils, response, turnKey, followUp);
             pendingIntents.current = {theme: turnTheme, items: nextPending};

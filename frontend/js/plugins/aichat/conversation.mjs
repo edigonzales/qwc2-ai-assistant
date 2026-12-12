@@ -45,24 +45,25 @@ export async function runConversation({message, history, lastResults, pending = 
     let stopped;
     for (const record of json.results) {
         const result = {...record, outcome: null};
-        if (record.command && stopped) {
+        if (record.command && stopped && !record.error) {
             result.error = stopped;
         } else if (record.command && !record.error) {
             const commandStart = performance.now();
             try {
+                signal?.throwIfAborted();
                 checkTheme();
                 const outcome = await executeCommand(record.command);
+                signal?.throwIfAborted();
                 checkTheme();
                 result.outcome = outcome;
             } catch (error) {
-                signal?.throwIfAborted();
-                result.error = errorCode(error, 'mapActionFailed');
-                if (result.error === 'themeChanged') stopped = result.error;
+                // Keep the results already returned for this turn, including earlier confirmations.
+                result.error = signal?.aborted ? 'cancelled' : errorCode(error, 'mapActionFailed');
+                if (result.error === 'themeChanged' || result.error === 'cancelled') stopped = result.error;
             }
             diagnostics.record('map.command', {command: record.command.type, intent: record.intent,
                 duration_ms: performance.now() - commandStart, error: result.error});
         }
-        signal?.throwIfAborted();
         results.push(result);
     }
     return {results, reply: json.reply, pending: json.pending ?? []};
