@@ -15,6 +15,8 @@ export function errorLabel(LocaleUtils, code) {
     case 'providerUnavailable':
     case 'assistantUnavailable': return LocaleUtils.tr('aichat.error.unavailable');
     case 'chatLimit': return LocaleUtils.tr('aichat.error.limit');
+    case 'pendingLimit': return LocaleUtils.tr('aichat.error.pendingLimit');
+    case 'invalidSelection': return LocaleUtils.tr('aichat.error.selection');
     case 'requestTooLarge': return LocaleUtils.tr('aichat.error.size');
     case 'layerUnknown': return LocaleUtils.tr('aichat.error.layerUnknown');
     case 'layerNotOnMap': return LocaleUtils.tr('aichat.error.layerNotOnMap');
@@ -126,9 +128,24 @@ function fitAnswer(LocaleUtils, lines) {
     return join([...selected, notice]);
 }
 
+export function pendingLayerLists(pending) {
+    return pending.filter(item => item.list_id).map(({id, list_id: listId, goal, target, candidates}) => ({
+        key: listId,
+        subject: target,
+        rows: candidates.map(layer => ({
+            ...layer,
+            action: goal === 'remove_layer' ? goal : goal === 'query_features' ? null : 'add_layer',
+            choice: ['add_layer', 'remove_layer'].includes(goal) ? {id} : null,
+            selection: goal === 'query_features' ? {list_id: listId, candidate_id: layer.id} : null
+        }))
+    }));
+}
+
 export function presentTurn(LocaleUtils, response, turn, followUp = []) {
-    const nextPending = (response.pending || []).map(item => followUp.find(previous =>
-        previous.goal === item.goal && previous.target === item.target && previous.query === item.query) ?? item);
+    const completed = new Set(response.results.filter(result => result.outcome && !result.error).map(result => result.pending_id));
+    const nextPending = (response.pending ?? followUp).filter(item => !item.id || !completed.has(item.id)).map(item =>
+        item.id ? item : followUp.find(previous => previous.goal === item.goal &&
+            previous.target === item.target && previous.query === item.query) ?? item);
     const lines = [];
     const add = (text, compact = text, priority = 1, attributes) => {
         if (text) lines.push({text, compact, priority, attributes});
@@ -173,8 +190,12 @@ export function presentTurn(LocaleUtils, response, turn, followUp = []) {
             if (data.layers.length) add(LocaleUtils.tr('aichat.found', data.layers.length));
             else if (data.partial === false) add(LocaleUtils.tr('aichat.noResults'));
             else if (!data.partial) add(LocaleUtils.tr('aichat.incomplete'));
+        } else if (data?.type === 'pending_layers') {
+            if (data.ranking_error) add(LocaleUtils.tr('aichat.rankingFailed'));
+            if (data.count) add(LocaleUtils.tr('aichat.found', data.count));
+            else if (data.partial === false) add(LocaleUtils.tr('aichat.noResults'));
         } else if (data?.type === 'object_results') {
-            objectRows = [...(objectRows || []), ...data.candidates.map(row => ({...row, intent, subject}))];
+            objectRows = [...(objectRows || []), ...data.candidates.map(row => ({...row, intent, subject, pendingId: result.pending_id}))];
             if (!command) {
                 if (data.candidates.length) add(LocaleUtils.tr('aichat.objectsFound', data.candidates.length));
                 else if (data.partial === false) add(LocaleUtils.tr('aichat.noObjects'));
@@ -195,7 +216,8 @@ export function presentTurn(LocaleUtils, response, turn, followUp = []) {
         if (data?.partial) add(LocaleUtils.tr('aichat.incomplete'));
         if (clarification) {
             add(clarification.message, compactClarification(clarification.message));
-            if (clarification.pending) nextPending.push({...clarification.pending, turn});
+            // Legacy backends attach each new open task to its result.
+            if (clarification.pending && nextPending.length < 8) nextPending.push({...clarification.pending, turn});
         }
         if (data?.type === 'feature_results') {
             for (const {properties} of data.features) {

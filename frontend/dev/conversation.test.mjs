@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {runConversation} from '../js/plugins/aichat/conversation.mjs';
-import {presentTurn} from '../js/plugins/aichat/presentation.js';
+import {pendingLayerLists, presentTurn} from '../js/plugins/aichat/presentation.js';
 import {selectLayer} from '../js/plugins/aichat/tools.mjs';
 import de from '../static/translations/de-CH.json' with {type: 'json'};
 
@@ -114,6 +114,75 @@ const locale = {
             .replace(/\{(\d+)\}/g, (_, i) => args[i]);
     }
 };
+
+test('pending dataset views keep their list and address through details and unrelated catalog results', async() => {
+    const candidate = {id: 'fixture.shared', title: 'Testgewässer'};
+    const pending = [1, 2].map(number => ({
+        id: String(number).repeat(32), list_id: String(number + 2).repeat(32), goal: 'query_features',
+        target: 'Testgewässer am Aareweg ' + number, args: {address: 'Aareweg ' + number}, candidates: [candidate]
+    }));
+    const independent = presentTurn(locale, {
+        pending,
+        results: [{data: {type: 'layer_results', layers: [{id: 'fixture.foreign', title: 'Andere Liste'}], partial: false}}]
+    }, 2);
+    assert.equal(independent.presented[0].id, 'fixture.foreign');
+    const [first, second] = pendingLayerLists(independent.nextPending);
+    assert.deepEqual([first.subject, second.subject], pending.map(item => item.target));
+    assert.equal(second.rows[0].action, null);
+    const calls = [];
+    const details = await selectLayer(locale, second.rows[0], true, () => assert.fail('Details changed the map'), pending, {
+        async fetchImpl(url, request) {
+            calls.push(url);
+            assert.deepEqual(JSON.parse(request.body), {name: 'get_layer_details', args: {id: candidate.id}});
+            return Response.json(candidate);
+        }
+    });
+    assert.deepEqual(details, {details: candidate});
+    const result = await runConversation({
+        ...options, selection: second.rows[0].selection, pending, lastResults: independent.presented,
+        async fetchImpl(url, request) {
+            calls.push(url);
+            assert.deepEqual(JSON.parse(request.body), {
+                selection: {list_id: pending[1].list_id, candidate_id: candidate.id}, theme_id: options.themeId, pending
+            });
+            return Response.json({
+                pending: [pending[0]],
+                results: [{data: {type: 'feature_results', dataset_id: candidate.id,
+                    numberMatched: 0, partial: false, features: []}}]
+            });
+        },
+        executeCommand: () => assert.fail('A dataset choice changed the map')
+    });
+    assert.deepEqual(calls, ['/assistant-api/v1/geo', '/assistant-api/v1/chat']);
+    assert.deepEqual(presentTurn(locale, result, 3, pending).nextPending, [pending[0]]);
+});
+
+test('an open map intent is retired only after the confirmed command and can be retried by the user', async() => {
+    const layer = {id: 'fixture.map', title: 'Testlayer'};
+    const pending = [{id: '1'.repeat(32), goal: 'add_layer',
+        target: layer.title, args: {id: layer.id}, waiting_for: 'map'}];
+    const command = {type: 'add_layer', layer};
+    const calls = [];
+    const execute = async (input, outcome) => runConversation({
+        ...options, message: 'nochmals', pending: input, async fetchImpl(url, request) {
+            assert.deepEqual(JSON.parse(request.body).pending, pending);
+            return Response.json({pending, results: [{intent: 1, pending_id: pending[0].id, command}]});
+        },
+        executeCommand: actual => {
+            calls.push(actual);
+            return outcome;
+        }
+    });
+    const failed = presentTurn(locale, await execute(pending, {enabled: 0}), 1, pending);
+    assert.deepEqual(failed.nextPending, pending);
+    assert.equal(failed.issue, 'mapActionFailed');
+    assert.equal(failed.confirmations, 0);
+    assert.deepEqual(calls, [command]);
+    const done = presentTurn(locale, await execute(failed.nextPending, {title: layer.title, enabled: 1, total: 1}), 2, pending);
+    assert.deepEqual(done.nextPending, []);
+    assert.equal(done.confirmations, 1);
+    assert.deepEqual(calls, [command, command]);
+});
 
 test('all eight results share the full display budget even when the long result comes last', () => {
     const query = 'Kantonale und kommunale Schutzgebiete und Schutzobjekte aus der rechtskräftigen Nutzungsplanung';

@@ -5,15 +5,17 @@ export function errorCode(error, fallback = 'chatFailed') {
     return /^[a-z][A-Za-z0-9]{0,59}$/.test(error?.message || '') ? error.message : fallback;
 }
 
-export async function runConversation({message, history, lastResults, pending = [], themeId, executeCommand, signal,
+export async function runConversation({message, selection, history, lastResults, pending = [], themeId, executeCommand, signal,
     diagnostics = createDiagnostics(), checkTheme = () => {}, fetchImpl = fetch}) {
     signal?.throwIfAborted();
     const payload = {
-        message,
+        ...(selection ? {selection} : {
+            message,
+            history: history.slice(-limits.historyTurns),
+            last_results: lastResults.map(({id, title}) => ({id, title}))
+        }),
         theme_id: themeId,
-        history: history.slice(-limits.historyTurns),
-        last_results: lastResults.map(({id, title}) => ({id, title})),
-        pending
+        pending: pending.map(item => item.id ? item : {goal: item.goal, target: item.target, query: item.query})
     };
     const timeout = AbortSignal.timeout(70000);
     const start = performance.now();
@@ -33,7 +35,7 @@ export async function runConversation({message, history, lastResults, pending = 
         throw new Error(timeout.aborted ? 'chatTimeout' : 'assistantUnavailable');
     } finally {
         diagnostics.record('chat.request', {status: response?.status, duration_ms: performance.now() - start,
-            history_count: payload.history.length});
+            history_count: payload.history?.length ?? 0});
     }
     if (json?.debug) diagnostics.record('chat.backend', {details: json.debug});
     signal?.throwIfAborted();
@@ -55,6 +57,10 @@ export async function runConversation({message, history, lastResults, pending = 
                 const outcome = await executeCommand(record.command);
                 signal?.throwIfAborted();
                 checkTheme();
+                if (!outcome || (record.command.type === 'add_layer' && !outcome.enabled) ||
+                    (record.command.type === 'remove_layer' && outcome.removed !== true)) {
+                    throw new Error('mapActionFailed');
+                }
                 result.outcome = outcome;
             } catch (error) {
                 // Keep the results already returned for this turn, including earlier confirmations.
@@ -66,5 +72,5 @@ export async function runConversation({message, history, lastResults, pending = 
         }
         results.push(result);
     }
-    return {results, reply: json.reply, pending: json.pending ?? []};
+    return {results, reply: json.reply, pending: json.pending};
 }
