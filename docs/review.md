@@ -374,3 +374,25 @@ Java-Port, Tool-Schemas, Ressourceneinbindung und historische Zuordnung
 der Mermaid-Diagramme wurden mit dem Code und der Git-Historie
 abgeglichen. Lokal bestanden `git diff --check` und die Prüfung von
 20 lokalen Links und Markdown-Ankern. Der Diff betrifft die Dokumentation.
+
+## P1 · Fachliche Zuverlässigkeit
+
+Basis `4d9b72ee5d983b2f4b22ec0e40f52e1191a6a9bf`, geprüfter Code
+`15ed8c432a3bbdaa028aa7fb7fd43855f79321f6`. **PASS** mit OpenCode
+2.0.28 und `deepseek/deepseek-flash` nach zwei Korrekturcommits.
+41 Python- und 40 Node-Tests, ESLint, Produktionsbuild und sechs reale
+Infomaniak-/QWC2-Abläufe bestanden. Grenzen bleiben Java-Parität, Dialogbezüge,
+getrenntes Ausblenden und Entfernen sowie die Prüfung einzelner WMS-Bilder.
+[Abschlussbericht mit Befunden, Warnungen und Originalausgaben](p1-fachliche-zuverlaessigkeit.md)
+
+### Abschluss der Darstellungskorrekturen
+
+Basis `0640bf1b2783776abbaa1d5cf905cf27e3ef6b70`, geprüfter Code
+`8fc472bf37f97631f88170ffbe8cebaae5593c26`. **PASS**, Exit 0, mit
+OpenCode 2.0.28 und `deepseek/deepseek-flash` über die direkte DeepSeek API.
+41 Python- und 43 Node-Tests, ESLint und Produktionsbuild bestanden.
+Im gebauten Chromium-Client wurden Budgetierung und Metadatenhinweise
+mit kontrollierten Antworten geprüft. Der echte Details-Aufruf für
+Gemeindegrenzen war erfolgreich. Der einzige offene Reviewpunkt betraf
+die Dokumentation und ist mit diesem Nachtrag erledigt.
+[Abschluss und Originalausgabe](p1-fachliche-zuverlaessigkeit.md#abschluss-der-beiden-darstellungskorrekturen)

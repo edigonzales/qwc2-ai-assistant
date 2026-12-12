@@ -9,77 +9,11 @@ import LocaleUtils from 'qwc2/utils/LocaleUtils';
 import limits from '../../../shared/limits.json' with {type: 'json'};
 import {errorCode, runConversation} from './aichat/conversation.mjs';
 import {createDiagnostics} from './aichat/diagnostics.mjs';
+import {actionLabel, errorLabel, metadataNotice, presentTurn} from './aichat/presentation';
 import {createQwcCommandExecutor, zoomToObject} from './aichat/qwc';
-import {numberedLayer, readLayerDetails} from './aichat/tools.mjs';
+import {numberedLayer, selectLayer} from './aichat/tools.mjs';
 
 import './style/AIChat.css';
-
-function errorLabel(code) {
-    switch (code) {
-    case 'modelNotConfigured': return LocaleUtils.tr('aichat.error.config');
-    case 'providerAuthentication': return LocaleUtils.tr('aichat.error.authentication');
-    case 'providerRateLimit': return LocaleUtils.tr('aichat.error.rate');
-    case 'providerToolSupport': return LocaleUtils.tr('aichat.error.toolSupport');
-    case 'providerRejected': return LocaleUtils.tr('aichat.error.providerRejected');
-    case 'invalidModelResponse': return LocaleUtils.tr('aichat.error.modelResponse');
-    case 'chatTimeout':
-    case 'requestTimeout':
-    case 'providerTimeout': return LocaleUtils.tr('aichat.error.timeout');
-    case 'providerUnavailable':
-    case 'assistantUnavailable': return LocaleUtils.tr('aichat.error.unavailable');
-    case 'chatLimit': return LocaleUtils.tr('aichat.error.limit');
-    case 'requestTooLarge': return LocaleUtils.tr('aichat.error.size');
-    case 'layerUnknown': return LocaleUtils.tr('aichat.error.layerUnknown');
-    case 'layerNotOnMap': return LocaleUtils.tr('aichat.error.layerNotOnMap');
-    case 'catalogUnavailable': return LocaleUtils.tr('aichat.error.catalog');
-    case 'invalidCatalog': return LocaleUtils.tr('aichat.error.catalogResponse');
-    case 'geoUnavailable':
-    case 'locationUnavailable':
-    case 'dataUnavailable': return LocaleUtils.tr('aichat.error.geo');
-    case 'invalidGeoResponse':
-    case 'invalidLocation':
-    case 'invalidData': return LocaleUtils.tr('aichat.error.geoResponse');
-    case 'datasetUnavailable': return LocaleUtils.tr('aichat.error.dataset');
-    case 'mapNotReady': return LocaleUtils.tr('aichat.error.map');
-    case 'themeChanged': return LocaleUtils.tr('aichat.error.theme');
-    case 'invalidTool': return LocaleUtils.tr('aichat.error.invalidTool');
-    case 'layerUnavailable':
-    case 'definitionsUnavailable': return LocaleUtils.tr('aichat.error.definition');
-    case 'mapActionFailed':
-    case 'toolFailed': return LocaleUtils.tr('aichat.error.mapAction');
-    default: return LocaleUtils.tr('aichat.error.general');
-    }
-}
-
-function actionLabel(name, data) {
-    switch (name) {
-    case 'add_layer': return LocaleUtils.tr('aichat.layerShown', data.title, data.enabled, data.total);
-    case 'remove_layer': return LocaleUtils.tr('aichat.layerRemoved', data.title);
-    case 'zoom_to_extent':
-    case 'zoom_to_point': return data.label ? LocaleUtils.tr('aichat.objectShown', data.label, data.scale) :
-        LocaleUtils.tr('aichat.centered', data.center[0], data.center[1], data.scale);
-    case 'get_map_state': {
-        const view = LocaleUtils.tr('aichat.mapState', data.theme.title, data.center.join(', '), data.crs, data.scale);
-        return data.extent ? view + '\n' + LocaleUtils.tr('aichat.mapExtent', data.extent.map(Math.round).join(', ')) : view;
-    }
-    case 'get_visible_layers': return data.total ?
-        LocaleUtils.tr('aichat.visibleLayers', data.total, data.layers.map(layer => layer.title).join(', ')) :
-        LocaleUtils.tr('aichat.noVisibleLayers');
-    default: return '';
-    }
-}
-
-function dataLabel(data) {
-    if (data.type === 'layer_details') {
-        return [data.title, data.description, data.id].filter(Boolean).join('\n');
-    }
-    if (data.type === 'feature_results') {
-        const rows = data.features.map(({properties}) => Object.entries(properties).map(([key, value]) =>
-            key + ' = ' + String(value)).join(', '));
-        return [LocaleUtils.tr('aichat.featuresFound', data.numberReturned, data.numberMatched, data.dataset_id), ...rows].join('\n');
-    }
-    return '';
-}
 
 export default function AIChatPlugin() {
     const store = useStore();
@@ -92,7 +26,8 @@ export default function AIChatPlugin() {
     const pendingIntents = useRef(null);
     const [input, setInput] = useState('');
     const [turns, setTurns] = useState([]);
-    const [results, setResults] = useState([]);
+    const [layerResults, setLayerResults] = useState(null);
+    const results = layerResults?.theme === theme ? layerResults.rows : [];
     const [objectResults, setObjectResults] = useState(null);
     const [objectNotice, setObjectNotice] = useState(null);
     const [pending, setPending] = useState('');
@@ -106,7 +41,7 @@ export default function AIChatPlugin() {
         if (scroll.current && latest.current) {
             scroll.current.scrollTop += latest.current.getBoundingClientRect().top - scroll.current.getBoundingClientRect().top;
         }
-    }, [pending, turns, results, objectResults]);
+    }, [pending, turns, layerResults, objectResults]);
 
     function cancel() {
         active.current?.abort();
@@ -116,10 +51,11 @@ export default function AIChatPlugin() {
     }
 
     function clear() {
+        nextMessage.current++;
         cancel();
         pendingIntents.current = null;
         setTurns([]);
-        setResults([]);
+        setLayerResults(null);
         setObjectResults(null);
         setObjectNotice(null);
         setInput('');
@@ -146,7 +82,7 @@ export default function AIChatPlugin() {
         const followUp = pendingIntents.current && pendingIntents.current.theme === turnTheme ? pendingIntents.current.items : [];
         try {
             const executeCommand = createQwcCommandExecutor(store, controller.signal);
-            const history = turns.filter(({assistant, failed}) => assistant && !failed)
+            const history = turns.filter(({assistant}) => assistant)
                 .map(({user, assistant}) => ({user, assistant}));
             const response = await runConversation({
                 message, history, lastResults: results, themeId: turnTheme?.current?.id, executeCommand, signal: controller.signal, diagnostics,
@@ -155,51 +91,17 @@ export default function AIChatPlugin() {
                     if (store.getState().theme !== turnTheme) throw new Error('themeChanged');
                 }
             });
-            controller.signal.throwIfAborted();
-            let presented;
-            let objectRows;
-            let issue;
-            let confirmations = 0;
-            const nextPending = response.pending.map(item => followUp.find(previous =>
-                previous.goal === item.goal && previous.target === item.target && previous.query === item.query) ?? item);
-            const answers = [];
-            for (const {intent, data, command, outcome, clarification, error: resultError} of response.results) {
-                if (data?.type === 'layer_results') {
-                    const pendingAdd = clarification?.pending?.goal === 'add_layer' ? {turn: turnKey, intent} : undefined;
-                    presented = [...(presented || []), ...data.layers.map(layer => ({...layer, pendingAdd}))];
-                } else if (data?.type === 'object_results') {
-                    objectRows = [...(objectRows || []), ...data.candidates.map(row => ({...row, intent}))];
-                } else if (data && !command) {
-                    answers.push(dataLabel(data));
-                }
-                if (outcome) {
-                    answers.push(actionLabel(command.type, outcome));
-                    confirmations++;
-                }
-                if (clarification) {
-                    answers.push(clarification.message);
-                    if (clarification.pending) nextPending.push({...clarification.pending, turn: turnKey});
-                }
-                issue ||= resultError;
-            }
+            if (turnKey !== nextMessage.current) return;
+            const {answer, presented, objectRows, nextPending, confirmations, issue} =
+                presentTurn(LocaleUtils, response, turnKey, followUp);
             pendingIntents.current = {theme: turnTheme, items: nextPending};
-            if (response.reply) answers.push(response.reply);
-            if (presented && !answers.some(Boolean)) {
-                answers.push(presented.length ? LocaleUtils.tr('aichat.found', presented.length) : LocaleUtils.tr('aichat.noResults'));
-            }
-            if (objectRows && !answers.some(Boolean)) {
-                answers.push(objectRows.length ? LocaleUtils.tr('aichat.objectsFound', objectRows.length) :
-                    LocaleUtils.tr('aichat.noObjects'));
-            }
-            const answer = answers.filter(Boolean).join('\n').slice(0, limits.replyLength);
-            const turn = {user: message, assistant: answer, failed: Boolean(issue && !answer), key: turnKey};
+            const turn = {user: message, assistant: answer, key: turnKey};
             setTurns(previous => [...previous, turn].slice(-limits.historyTurns));
             if (presented) {
-                setResults(presented);
+                setLayerResults({theme: turnTheme, rows: presented});
                 setDetails(null);
             }
             if (objectRows) setObjectResults({theme: turnTheme, turn: turnKey, rows: objectRows});
-            setError(issue ? {code: issue, partial: Boolean(answer)} : null);
             diagnostics.record('chat.display', {
                 display: confirmations ? 'map_confirmation' : issue ? 'error' : presented || objectRows ? 'results' : 'text',
                 result_count: presented?.length, confirmations, error: issue
@@ -226,15 +128,16 @@ export default function AIChatPlugin() {
                 pendingIntents.current.items = pendingIntents.current.items.filter(item =>
                     item.turn !== objectResults.turn || item.source_intent !== object.intent);
             }
-            setObjectNotice({ref: object.ref, text: actionLabel('zoom_to_point', result)});
+            setObjectNotice({ref: object.ref, text: actionLabel(LocaleUtils, 'zoom_to_point', result)});
         } catch (err) {
             setError({code: errorCode(err, 'toolFailed')});
         }
     }
 
-    async function resultAction(name, number) {
+    async function resultAction(number, detailsOnly = false) {
         const layer = numberedLayer(results, number);
-        if (!layer || active.current) return;
+        if (!layer || active.current || layerResults.theme !== store.getState().theme) return;
+        const name = detailsOnly ? 'get_layer_details' : layer.action;
         const controller = new AbortController();
         const diagnostics = createDiagnostics();
         active.current = controller;
@@ -244,19 +147,17 @@ export default function AIChatPlugin() {
         const start = performance.now();
         try {
             const executeCommand = createQwcCommandExecutor(store, controller.signal);
-            const data = await readLayerDetails(layer.id, {signal: controller.signal, diagnostics});
-            const outcome = name === 'add_layer' ? await executeCommand({type: name, layer: data}) : data;
+            const pendingState = pendingIntents.current;
+            const selected = await selectLayer(LocaleUtils, layer, detailsOnly, executeCommand, pendingState?.items,
+                {signal: controller.signal, diagnostics});
             controller.signal.throwIfAborted();
-            if (name === 'get_layer_details') {
-                setDetails(outcome);
+            if (detailsOnly) {
+                setDetails(selected.details);
             } else {
-                setNotice(outcome);
-                if (layer.pendingAdd && pendingIntents.current?.theme === store.getState().theme) {
-                    pendingIntents.current.items = pendingIntents.current.items.filter(item =>
-                        item.turn !== layer.pendingAdd.turn || item.source_intent !== layer.pendingAdd.intent);
-                }
+                setNotice({number, text: selected.text});
+                if (pendingState?.theme === store.getState().theme) pendingState.items = selected.pending;
             }
-            diagnostics.record('result.action', {tool: name, duration_ms: performance.now() - start, map_confirmed: name === 'add_layer'});
+            diagnostics.record('result.action', {tool: name, duration_ms: performance.now() - start, map_confirmed: !detailsOnly});
         } catch (err) {
             diagnostics.record('result.action', {tool: name, duration_ms: performance.now() - start,
                 error: controller.signal.aborted ? 'aborted' : errorCode(err, 'toolFailed')});
@@ -273,34 +174,38 @@ export default function AIChatPlugin() {
                 <div aria-live="polite" className="aichat-scroll" ref={scroll} role="log">
                     {turns.map(turn => (
                         <React.Fragment key={turn.key}>
-                            <p aria-label={LocaleUtils.tr('aichat.you')} className="aichat-user"
-                                ref={!pending && turn.failed && turn === turns.at(-1) ? latest : null}>{turn.user}</p>
-                            {turn.failed ? null : <p aria-label={LocaleUtils.tr('appmenu.items.AIChat')} className="aichat-answer"
-                                ref={!pending && turn === turns.at(-1) ? latest : null}>{turn.assistant}</p>}
+                            <p aria-label={LocaleUtils.tr('aichat.you')} className="aichat-user">{turn.user}</p>
+                            <p aria-label={LocaleUtils.tr('appmenu.items.AIChat')} className="aichat-answer"
+                                ref={!pending && turn === turns.at(-1) ? latest : null}>{turn.assistant}</p>
                         </React.Fragment>
                     ))}
                     {results.length > 0 ? (
                         <ol aria-label={LocaleUtils.tr('aichat.results')} className="aichat-results">
                             {results.map((layer, index) => (
-                                <li key={layer.id}>
+                                <li key={index + layer.id}>
+                                    {layer.subject ? <div className="aichat-theme">{layer.subject}</div> : null}
                                     <strong>{layer.title}</strong>
                                     {layer.themeTitle ? <div className="aichat-theme">{layer.themeTitle}</div> : null}
                                     {layer.description ? <p>{layer.description}</p> : null}
                                     <div className="aichat-buttons">
-                                        <button className="button" disabled={busy} onClick={() => resultAction('get_layer_details', index + 1)} type="button">
+                                        <button className="button" disabled={busy} onClick={() => resultAction(index + 1, true)} type="button">
                                             {LocaleUtils.tr('aichat.details')}
                                         </button>
-                                        <button className="button" disabled={busy} onClick={() => resultAction('add_layer', index + 1)} type="button">
-                                            {LocaleUtils.tr('aichat.show')}
-                                        </button>
+                                        {layer.action ? (
+                                            <button className="button" disabled={busy} onClick={() => resultAction(index + 1)} type="button">
+                                                {layer.action === 'remove_layer' ? LocaleUtils.tr('aichat.remove') : LocaleUtils.tr('aichat.show')}
+                                            </button>
+                                        ) : <small>{layer.id}</small>}
                                     </div>
                                     {details?.id === layer.id ? (
                                         <div className="aichat-detail">
+                                            {details.metadata_truncated && details.title !== layer.title ? <strong>{details.title}</strong> : null}
+                                            {details.metadata_truncated ? <p>{metadataNotice(LocaleUtils, details)}</p> : null}
                                             <p>{details.description}</p>
                                             <small>{details.id}</small>
                                         </div>
                                     ) : null}
-                                    {notice?.id === layer.id ? <p role="status">{LocaleUtils.tr('aichat.shown', notice.enabled, notice.total)}</p> : null}
+                                    {notice?.number === index + 1 ? <p role="status">{notice.text}</p> : null}
                                 </li>
                             ))}
                         </ol>
@@ -309,6 +214,7 @@ export default function AIChatPlugin() {
                         <ul aria-label={LocaleUtils.tr('aichat.objectResults')} className="aichat-results">
                             {objectResults.rows.map(object => (
                                 <li key={object.ref}>
+                                    {object.subject ? <div className="aichat-theme">{object.subject}</div> : null}
                                     <strong>{object.label}</strong>
                                     {object.bbox ? (
                                         <div className="aichat-buttons">
@@ -325,7 +231,7 @@ export default function AIChatPlugin() {
                     {pending ? <p aria-label={LocaleUtils.tr('aichat.you')} className="aichat-user" ref={latest}>{pending}</p> : null}
                 </div>
                 {error ? <p className="aichat-error" role="alert">
-                    {error.partial ? LocaleUtils.tr('aichat.partial', errorLabel(error.code)) : errorLabel(error.code)}
+                    {errorLabel(LocaleUtils, error.code)}
                 </p> : null}
                 <form className="aichat-compose" onSubmit={submit}>
                     {busy ? <div className="aichat-busy" role="status"><Spinner /> {LocaleUtils.tr('aichat.loading')}</div> : null}

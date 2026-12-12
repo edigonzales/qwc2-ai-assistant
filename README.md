@@ -22,7 +22,7 @@ Solothurner Suche, `weblayers` oder den Data Service direkt ab. Der
 Browser verarbeitet die Antwort in der gelieferten Reihenfolge und führt
 Kartenbefehle über QWC2 aus. Der Chatverlauf lebt im Browser bis zum Neuladen.
 
-Beim Klick auf **Details** oder **Anzeigen** für einen Kartentreffer liest
+Beim Klick auf **Details**, **Anzeigen** oder **Entfernen** für einen Kartentreffer liest
 der Browser die Layer-Metadaten über `/assistant-api/v1/geo`. QWC2 lädt
 Kartenbilder, Layerdefinitionen, Legenden und Objektinformationen über seine
 gewohnten Dienste.
@@ -108,15 +108,18 @@ Beispiele für Anfragen:
 - «Gehe zu Klosterplatz 1 in Solothurn.»
 - «Gehe zum Grundstück 123 in Bellach.»
 - «Lade den Layer mit den Altlasten und gehe zu Grundstück 2084 in Solothurn.»
-- «In welchem Gewässerschutzbereich liegt Klosterplatz 1 in Solothurn?»
+- «Welche Werte liefert der Datensatz ch.so.afu.gewaesserschutz.bereiche am Klosterplatz 1 in Solothurn?»
 - «Mehr Informationen zu Nummer 2.»
 - «Zeige Nummer 2 auf der Karte.»
 - «Entferne den Layer Gemeindegrenzen.»
 - «Zentriere die Karte auf LV95 2607100 Ost und 1228400 Nord im Massstab 1:10000.»
 
 **Details** liest die Metadaten eines Kartentreffers. **Anzeigen** schaltet
-einen Layer ein oder zoomt auf einen Objekttreffer. Nummern im Chat beziehen
-sich auf die letzte Layerliste. Die Objektsuche verwendet die Volltextfilter
+einen Layer ein oder zoomt auf einen Objekttreffer. Bei einer Rückfrage zum
+Entfernen steht am Kandidaten **Entfernen**. Die Bestätigung bezieht sich
+auf den Ebenenbaum. Sie sagt nichts über den Erfolg einzelner WMS-Bilder aus.
+Nummern im Chat beziehen sich auf die letzte Layerliste.
+Die Objektsuche verwendet die Volltextfilter
 des aktuellen Kartenthemas ohne `foreground`. Nach einem Navigationsbefehl
 zoomt QWC2 bei vollständig ausgewertetem, eindeutigem Treffer auf ca. 1:1000
 für Adressen oder auf den ganzen Suchausschnitt für Grundstücke. Bei mehreren
@@ -169,8 +172,8 @@ docker compose exec -T assistant env -u INFOMANIAK_API_TOKEN -u INFOMANIAK_PRODU
 5. Öffne den KI-Assistenten erneut und sende «Entferne Nummer 2», wobei
    du die Nummer des angezeigten Treffers verwendest. Der Chat bestätigt
    die Entfernung und der Layer verschwindet aus Karte und Ebenenbaum.
-6. Frage «In welchem Gewässerschutzbereich liegt Klosterplatz 1 in Solothurn?».
-   Die Antwort nennt den am aufgelösten Punkt abgefragten Bereich `Au`.
+6. Frage «Welche Werte liefert der Datensatz ch.so.afu.gewaesserschutz.bereiche am Klosterplatz 1 in Solothurn?».
+   Prüfe Datensatz, Adresse, LV95-Punkt und den aktuellen Wert aus dem Data Service.
 
 ## Debugging im Standardbetrieb
 
@@ -214,6 +217,14 @@ Setze beide Variablen auf `0` und führe `docker compose up -d assistant` aus,
 um die zusätzlichen Server-Diagnosen abzuschalten.
 
 ## Grenzen
+
+Die [P1-Regeln](docs/p1-fachliche-zuverlaessigkeit.md) für Adressen,
+Zielauswahl und Ergebnisqualität gelten für FastAPI. Der gemeinsame Client
+verarbeitet weiterhin Antworten des experimentellen Java-Backends. Dessen
+Adressauflösung, Layerauswahl und Ergebnisfelder können abweichen.
+Ausblenden und Entfernen verwenden weiterhin denselben Entfernen-Auftrag.
+Eine allgemeine Verwaltung offener Aufträge über Zwischenfragen hinweg
+und Bezüge auf neue Ergebnisse derselben Nachricht fehlen.
 
 Die App liest öffentliche Kartenkonfigurationen, Kartenbilder und WMTS,
 Suchtreffer, Layerdefinitionen, Objektinformationen, Legenden und Daten.
