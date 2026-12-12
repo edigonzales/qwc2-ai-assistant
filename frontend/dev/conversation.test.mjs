@@ -163,7 +163,7 @@ test('an open map intent is retired only after the confirmed command and can be 
         target: layer.title, args: {id: layer.id}, waiting_for: 'map'}];
     const command = {type: 'add_layer', layer};
     const calls = [];
-    const execute = async (input, outcome) => runConversation({
+    const execute = async(input, outcome) => runConversation({
         ...options, message: 'nochmals', pending: input, async fetchImpl(url, request) {
             assert.deepEqual(JSON.parse(request.body).pending, pending);
             return Response.json({pending, results: [{intent: 1, pending_id: pending[0].id, command}]});
