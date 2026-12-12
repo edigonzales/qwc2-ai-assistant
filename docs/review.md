@@ -495,3 +495,33 @@ sie die geforderte Bindung einer gültigen Koordinate an den Eingabetext prüft.
 Alle Pflichtprüfungen sind abgeschlossen. Die Rohdatei enthält die Leerzeichen
 am Zeilenende aus der CLI-Ausgabe.
 [Unveränderte OpenCode-Ausgabe](reviews/p3-0585a05.txt)
+
+### QWC2-Suchmarkierung für Objekttreffer
+
+Basis `370e0d86bc6e17d03f55f636b08ed61080e65fcc`, Funktionscommit
+`463566786bf4a7f7df8996dbf18def348db7466c`. Unabhängiges Review im
+isolierten Checkout mit OpenCode 2.0.28 und `deepseek/deepseek-flash`
+über die direkte DeepSeek API ergab **PASS**, Exit 0. Lokal und im Review
+bestanden 50 Python- und 47 Node-Tests sowie die Diff-Prüfung. Lokal bestanden
+ESLint und der Produktionsbuild mit drei Webpack-Grössen- und Performancewarnungen.
+
+Chromium mit Infomaniak, FastAPI und den kantonalen Diensten zeigte den
+Tropfen für Langendorfstrasse 19b, die Polygone für Grundstück 2084 und
+Gemeinde Solothurn sowie die Strassenachse Langendorfstrasse. Für Grundstück
+123 in Messen wechselte **Anzeigen** zwischen zwei Polygonen ohne weiteren
+Chat-Aufruf. Bei EGID 333333 wählte das Modell einmal den Eingangsfilter.
+Mit «Gehe zu EGID 333333. Suche ohne Filter.» erschien der Gebäudeumriss.
+
+Kontrollierte Browserläufe mit gespeicherten Chatantworten prüften die
+Übereinstimmung mit dem nativen Adressmarker, verspätete Antworten,
+Kartenklick, Abbruch, Wechsel zu eBau, fehlende IDs, HTTP 503 und die
+unveränderten LV95- und Fachabfragewege. Die Auswahl bleibt aus der
+Layerliste ausgeblendet. Alte Suchparameter werden entfernt, damit beim
+Neuladen kein früherer Treffer erscheint.
+
+Reviewhinweise ohne Blocker bleiben dokumentiert. Die Auswahlprüfung nutzt
+das von QWC2-LTS ersetzte Feature-Array und wie die Layerbefehle den gesamten
+Themenzustand. Bei dessen Erneuerung kann nur der Tropfen bleiben. Der Abruf
+läuft unabhängig vom abgeschlossenen Chat bis zu zehn Sekunden. Der Browser
+verwendet den von FastAPI geprüften Feldnamen. Der Test für verspätete
+Antworten lief im Browser ausserhalb der Testsuite. Java blieb ungeprüft.
