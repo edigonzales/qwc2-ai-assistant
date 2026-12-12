@@ -22,9 +22,10 @@ Ein unabhängiger Turn übernimmt die offenen Aufträge. Für die Fortsetzung
 eines Kartenauftrags prüft der Browser die QWC2-Ausführung, bevor er dessen ID
 aus der offenen Liste entfernt. **Details** verwendet weiter den Geoendpunkt.
 
-Abbrechen und Schliessen der Sidebar erhalten die zuvor offenen Aufgaben.
-Verlauf löschen und Wechsel des Kartenthemas verwerfen die Aufgaben und
-deren Listen. Der Client verwirft verspätete Antworten abgebrochener Vorgänge.
+Abbrechen und Schliessen der Sidebar zeigen bereits bestätigte Teilaktionen
+und schliessen ihre Aufgaben ab. Unbestätigte Aufträge bleiben offen.
+Verlauf löschen und Wechsel des Kartenthemas verwerfen Aufgaben und Listen.
+Die jeweils aktuelle Anfrage bestimmt, welche Antwort angezeigt wird.
 Der Chat hält höchstens acht offene Aufträge. Neue Rückfragen über der Grenze
 erhalten eine sichtbare Meldung für den betreffenden Auftrag. Die bestehenden
 Antwort-, Request-, Such- und Modellgrenzen gelten weiter.
@@ -92,11 +93,110 @@ Lokal bestanden die drei Live-Dialoge erneut. Nach dem Funktionscommit
 folgten ein Leerzeichen-Fix in einem Node-Test und die Dokumentation.
 [Originalausgabe der abschliessenden Nachprüfung](reviews/p2-fd2537e.txt)
 
-**Übernahmeempfehlung:** P2 ist lokal geprüft und zur Übernahme bereit.
+Die erste P2-Abgabe war zur Übernahme empfohlen.
 
 P2 gilt für FastAPI und den laufenden Browserchat. Bei mehrdeutigem Bezug
 braucht die Auswahl eine Bezeichnung des Auftrags oder einen Klick. Der
-Java-Kompatibilitätstest verwendet das bisherige Antwortformat. Bei
-gleichzeitiger Orts- und Datensatzkorrektur kann die neue Datensatz-ID
-explizit genannt werden. Ein freier neuer Suchbegriff zur Datensatzkorrektur
-gehört in eine eigene Antwort.
+Java-Kompatibilitätstest verwendet das bisherige Antwortformat.
+
+## Abschluss der drei Fortsetzungsfehler
+
+Verifizierte Basis `d9543e1739f10bd754b67abbb9c721b8bd196eb0`.
+
+| Ablauf | Reproduktion und korrigierter Pfad |
+| --- | --- |
+| Themenkorrektur mit neuem Ort | Die Baseline fragte den Grundwasser-Datensatz an der neuen Adresse ab. FastAPI klärt jetzt den neuen Datensatz und speichert die neue Adresse im selben Auftrag. Bei einem widersprüchlichen Suchbegriff fragt es gezielt nach. Eine reine Ortsergänzung behält den gewählten Datensatz. |
+| Teiladresse und Ortsantwort | Die Baseline ersetzte «Hauptstrasse 1» durch «Solothurn» oder lehnte die zusammengesetzte Adresse ab. Beide Modellformen führen jetzt über den P1-Resolver zu «Hauptstrasse 1 Solothurn». Die Herkunftsprüfung verwendet nur den aktuell gebundenen Auftrag und die neue Eingabe. Eine ausdrücklich neue vollständige Adresse ersetzt die alte Adresse samt Koordinaten. |
+| Abbruch nach bestätigter Kartenaktion | Auf der Baseline entfernte QWC2 Gemeindegrenzen, doch die Bestätigung fehlte und beide Aufträge blieben offen. Der Cancel-Handler veröffentlicht jetzt die bereits geprüften Outcomes synchron. Der nächste Request enthält nur den unbestätigten Auftrag. Löschen und Themenwechsel invalidieren die alte Antwort. |
+
+Die kontrollierten Browserprüfungen liefen im gebauten QWC2-Client über die
+normalen Submit- und Auswahlhandler. Die Themenänderung auf Bauzonen leitete
+eine Katalogsuche ein. Der Klick fragte am gespeicherten Punkt
+`2607900 / 1228617` den Fixture-Datensatz `fixture.fach.bauzonen` mit
+null Modellaufrufen ab. Die Ortsantwort behielt `fixture.fach.a` an
+`2607000 / 1228000`. Abbruch, Sidebar-Schliessen, Normalabschluss,
+Verlauf löschen, Themenwechsel mit Rückwechsel und rascher Folgeturn
+wurden mit einer verzögerten QWC2-Layerdefinition geprüft.
+
+Im separaten Live-Dialog fragte der Benutzer nach
+`ch.so.afu.gewaesserschutz.bereiche` am Klosterplatz 1 und ergänzte
+«Solothurn». Infomaniak benötigte je einen Modellaufruf. Der kantonale
+Resolver bestätigte LV95 `2607600 / 1228517`. Der Data Service lieferte
+für denselben Datensatz `typ = Au`.
+«Solothurn» ergab den Treffer auch auf dem letzten Funktionsstand. Auf
+einem Nachprüfungsstand wurde ein Versuch mit «Ja, Solothurn» als
+`invalidModelResponse` ohne Geoabruf verworfen. Die Wiederholung ergab
+denselben Treffer. Die kontrollierte Variante mit «Ja, Solothurn» bestand
+auf dem letzten Funktionsstand ebenfalls.
+
+Lokal bestanden 49 Python- und 46 Node-Tests, ESLint, der Produktionsbuild
+mit drei bekannten Webpack-Grössenwarnungen und `git diff --check` für den
+funktionalen Diff.
+
+Die erste unabhängige Prüfung von `08feed4c1e3a295e150884bdb766794c048ca0d4`
+reproduzierte A und B auf der Basis und prüfte den tatsächlichen Cancel-Pfad.
+Das Urteil lautete **FAIL**. Wenn nur die alte Datensatz-ID gespeichert war
+und das Modell bei einer klaren Themenkorrektur bloss die Adresse lieferte,
+konnte der alte Datensatz noch abgefragt werden. Die Korrektur hält in diesem
+Fall den neuen Punkt für die Datensatzklärung fest. Der neue Regressionstest
+stellt sicher, dass dabei kein Geoabruf erfolgt.
+[Originalausgabe der ersten Abschlussprüfung](reviews/p2-abschluss-08feed4.txt)
+
+Das Startskript des Erstreviews endete nach dem vollständigen Urteil mit
+Exit 2. Die Bearbeitung des Skripts für die Nachprüfung unterbrach die
+Erfassung des CLI-Exit-Status der ersten Sitzung.
+
+Die gezielte Nachprüfung von `8c19d5de4ff38852415e9e8f936708bd57e60004`
+endete mit **FAIL**, Exit 0. Bei «Stattdessen Bauzonen an der Ufergasse 2»
+reichte eine reine Adressdeklaration des Modells noch aus, um den alten
+Datensatz abzurufen. FastAPI vergleicht die Nutzerwörter jetzt mit den
+gebundenen Punktangaben und dem bekannten Thema. Ungeklärte zusätzliche
+Themenangaben führen zur Datensatzklärung. Neue Varianten prüfen den
+fehlenden Modell-Suchbegriff sowie die reine Adresskorrektur.
+[Originalausgabe der zweiten Abschlussprüfung](reviews/p2-abschluss-8c19d5d.txt)
+
+Die Nachprüfung von `a36c9b0d1febccefbb7ab265b59cb2faf29c2a3b` ergab
+**FAIL**, Exit 0. Die Zwischenlösung behandelte bei «Ja, Solothurn» und
+bei einer Ortskorrektur mit eigenständigem Kartenauftrag gewöhnliche
+Begleitwörter als neues Thema. Die Korrektur prüft zusätzliche Wörter
+bei einer ausdrücklichen Änderung im Teilauftrag, zu dem sie gehören.
+Die Regressionen decken die kurze Höflichkeitsform, die ausdrücklich
+ersetzende Adresse und den unabhängigen Kartenlesebefehl ab.
+[Originalausgabe der dritten Abschlussprüfung](reviews/p2-abschluss-a36c9b0.txt)
+
+Die Nachprüfung von `240bf744477ec89954a1fc4abe9f3a194ece770d` ergab
+**FAIL**, Exit 0. Beim Satz «Bauzonen an der Ufergasse 2 in Testort» konnte
+das gesprochene Thema noch verloren gehen, falls das Modell nur die Adresse
+deklarierte. Die Prüfung zusätzlicher Themenwörter greift auch bei einem
+Punktwechsel ohne ausdrückliches Korrekturwort. Die Regressionen für diesen
+Satz und für die kurzen, höflichen Ortsantworten laufen gemeinsam.
+[Originalausgabe der vierten Abschlussprüfung](reviews/p2-abschluss-240bf74.txt)
+
+Eine Kurzantwort bei bereits vollständiger alter Adresse führt jetzt bei
+unklarem Bezug zu einer gezielten Rückfrage. Eine im aktuellen Text vollständig
+angegebene Ersatzadresse erreicht den Resolver auch dann allein, wenn das
+Modell ihr versehentlich die alte Strasse und Hausnummer voranstellt.
+Erfundene Ortsangaben bleiben ungültig. Beim Cancel entscheidet die Reihenfolge
+über die Veröffentlichung. Beim Verwerfen wird der Controller vor dem
+Abort-Signal vom aktiven Turn getrennt. Beim gewöhnlichen Abbruch bleibt er
+während der Veröffentlichung zugeordnet. Die Freigabe danach betrifft nur
+diesen Controller.
+
+Die abschliessende unabhängige Nachprüfung von
+`062f3e12987a4ee88f42c972db3d41176f68ecf4` gegen die festgehaltene
+Basis ergab **PASS**, Exit 0. OpenCode 2.0.28 prüfte mit
+`deepseek/deepseek-flash` über die direkte DeepSeek API in einer frischen
+isolierten Sitzung. Aufruf `opencode run --standalone --model deepseek/deepseek-flash --file Auftrag.md --file Pruefungen.txt "<Reviewauftrag>"`.
+OpenCode führte die drei gezielten Backendtests, alle 49 Python- und
+46 Node-Tests, die A/B-Gegenprobe auf der Basis und die Diff-Prüfung aus.
+Die Browser-, Build-, ESLint- und Live-Ergebnisse stammen aus der lokalen
+Abnahme.
+[Unveränderte Originalausgabe der finalen Prüfung](reviews/p2-abschluss-062f3e1.txt)
+
+Der niedrige Hinweis zu zusätzlichen Grußformeln bleibt als Bediengrenze.
+Bei einer mehrdeutigen Formulierung bleibt die Adresse für die
+Datensatzklärung erhalten. Die geprüften kurzen Ortsantworten funktionieren
+direkt. Die Nachprüfung bewertet diese Grenze als nicht blockierend.
+
+P2 ist lokal geprüft und zur Übernahme bereit. Auf den geprüften
+Funktionsstand folgt ein reiner Dokumentationscommit.

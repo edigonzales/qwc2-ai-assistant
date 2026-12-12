@@ -413,11 +413,42 @@ gezielter Fix schützt den gewählten Datensatz, wenn das Modell beim
 Ergänzen des Orts einen Suchbegriff mitliefert.
 Die abschliessende Nachprüfung von `fd2537e87f042cfaf859ef22324bc341722d0eba`
 ergab **PASS**, Exit 0, mit dem Einzeltest, 47 Python-Tests und
-zusätzlichen Gegenproben zum Fortsetzungsumfang. Dieser SHA ist der geprüfte
-Funktionsstand. Danach folgten Testformatierung und Dokumentation.
+zusätzlichen Gegenproben zum Fortsetzungsumfang. Dies war der Funktionsstand
+der ersten P2-Abgabe. Danach folgten Testformatierung und Dokumentation.
 
 Lokal bestanden 47 Python- und 45 Node-Tests, ESLint, Produktionsbuild,
 `git diff --check`, die kontrollierten QWC2-Abläufe und drei echte
 Infomaniak-/Solothurn-Dialoge. Der Live-Klick benötigte null Modellaufrufe
 und liess Layerliste und Kartenausschnitt gleich.
 [P2-Bericht und Originalausgaben](p2-dialogfortsetzung.md)
+
+### P2-Abschluss · Thema, Adresse und Abbruch
+
+Basis `d9543e1739f10bd754b67abbb9c721b8bd196eb0`.
+OpenCode 2.0.28 mit `deepseek/deepseek-flash` über die direkte DeepSeek API
+prüfte zuerst `08feed4c1e3a295e150884bdb766794c048ca0d4`. **FAIL** wegen
+eines alten Fachabrufs bei einer teilweise deklarierten Themenkorrektur
+nach Auswahl per Datensatz-ID. Die Korrektur erhält die neue Adresse und
+fordert die fehlende Datensatzauswahl an. Der genaue Ablauf und der
+Exit-Status des Startskripts stehen im Bericht.
+
+Die Nachprüfung von `8c19d5de4ff38852415e9e8f936708bd57e60004` ergab
+**FAIL**, Exit 0, für die Variante «Stattdessen Bauzonen …» mit reiner
+Adressdeklaration. Die Prüfung von `a36c9b0d1febccefbb7ab265b59cb2faf29c2a3b`
+ergab **FAIL**, Exit 0, wegen fehlerhafter Klärung bei einer höflichen
+Ortsantwort oder einer Adresse mit einem unabhängigen Begleitauftrag.
+Die Korrektur prüft die ausdrückliche Änderung am betreffenden Teilauftrag.
+Die Nachprüfung von `240bf744477ec89954a1fc4abe9f3a194ece770d` ergab
+**FAIL**, Exit 0, weil ein Themenwechsel ohne Korrekturwort wieder zum alten
+Fachabruf führen konnte. Der zugehörige Regressionstest ist wieder enthalten.
+Die kurzen Ortsantworten und die Datensatzklärung werden gemeinsam geprüft.
+
+Die lokalen Nachweise umfassen 49 Python- und 46 Node-Tests, ESLint,
+Produktionsbuild, Diff-Prüfung, kontrollierte QWC2-Clientabläufe und einen
+echten Infomaniak-/Solothurn-Dialog zur Teiladresse am Klosterplatz 1.
+
+Die letzte Nachprüfung von `062f3e12987a4ee88f42c972db3d41176f68ecf4`
+ergab **PASS**, Exit 0. Alle gezielten Gegenproben, beide Testsuiten und die
+Diff-Prüfung bestanden. P2 ist zur Übernahme bereit. Der niedrige Hinweis
+zu weiteren Grußformeln bleibt im Abschlussnachtrag dokumentiert.
+[Abschlussnachtrag und Originalausgaben](p2-dialogfortsetzung.md#abschluss-der-drei-fortsetzungsfehler)
