@@ -7,6 +7,7 @@ import re
 from itertools import zip_longest
 from time import perf_counter
 from typing import Literal, NotRequired, TypedDict
+from unicodedata import normalize
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -261,7 +262,7 @@ def object_bbox(hit):
 
 
 def object_search_text(query, selected):
-    term = " ".join(query.replace(",", " ").split())
+    term = " ".join(normalize("NFC", query).replace(",", " ").split())
     term = re.sub(r"^(?:(?:(?:projektiertes|rechtskräftiges)\s+)?(?:grundstück|grundstueck|parzelle|gb-nr\.?)"
                   r"\s*:?\s*(?:nr\.?\s*)?(?=\d)|adresse\s*:?\s+)", "", term, flags=re.IGNORECASE)
     if egid := re.fullmatch(r"EGID\s*:?\s*(\d+)", term, flags=re.IGNORECASE):
@@ -709,53 +710,60 @@ async def layer_candidates(request, result, intent):
     return None
 
 
-async def layer_result(request, payload, result, intent):
-    goal, args = intent["goal"], intent["args"]
-    key = "dataset_id" if goal == "query_features" else "id"
-    layer_id = args.get(key)
-    if not layer_id:
+async def feature_result(request, result, intent):
+    args = intent["args"]
+    dataset_id = args.get("dataset_id")
+    if not dataset_id:
         if intent.get("reuse_candidates"):
             clarify(result, DATASET_CHOICE_QUESTION, "dataset")
             return
         if not args.get("query"):
-            if goal == "query_features":
-                clarify(result, "Welchen Datensatz oder welches Thema meinst du?", "dataset")
-            else:
-                clarify(result, "Welchen Kartenlayer meinst du?")
+            clarify(result, "Welchen Datensatz oder welches Thema meinst du?", "dataset")
+            return
+        dataset_id = await layer_candidates(request, result, intent)
+        if not dataset_id:
+            return
+        args["dataset_id"] = dataset_id
+
+    result["dataset_id"] = dataset_id
+    if address := args.get("address"):
+        location = await chat_lookup(request, "resolve_location", address=address)
+        if location["status"] != "resolved":
+            labels = ", ".join(candidate["label"] for candidate in location["candidates"])
+            message = ("Welche dieser Adressen meinst du? " + labels if labels else
+                       "Ich finde diese Adresse nicht eindeutig. Kannst du Strasse, Hausnummer und Ort angeben?")
+            if location["status"] == "not_found":
+                message = f"Kein Treffer für «{address}». Kannst du die Adresse prüfen?"
+            elif location["partial"]:
+                message = "Adresssuche unvollständig. " + message
+            if saved := intent.get("address_completion"):
+                args["address"] = saved
+            clarify(result, message, "point")
+            return
+        point = location["candidates"][0]
+    elif "easting" in args and "northing" in args:
+        point = {"easting": args["easting"], "northing": args["northing"]}
+    else:
+        clarify(result, "Für welche Adresse oder welche LV95-Koordinaten soll ich die Daten abfragen?", "point")
+        return
+    result["point"] = point
+    data = await chat_lookup(request, "query_features", dataset_id=dataset_id,
+                             easting=point["easting"], northing=point["northing"])
+    result["data"] = {"type": "feature_results", **data}
+
+
+async def layer_result(request, result, intent):
+    goal, args = intent["goal"], intent["args"]
+    layer_id = args.get("id")
+    if not layer_id:
+        if not args.get("query"):
+            clarify(result, "Welchen Kartenlayer meinst du?")
             return
         layer_id = await layer_candidates(request, result, intent)
         if not layer_id:
             return
         if goal != "present_layer_results":
-            args[key] = layer_id
-
-    if goal == "query_features":
-        result["dataset_id"] = layer_id
-        if address := args.get("address"):
-            location = await chat_lookup(request, "resolve_location", address=address)
-            if location["status"] != "resolved":
-                labels = ", ".join(candidate["label"] for candidate in location["candidates"])
-                message = ("Welche dieser Adressen meinst du? " + labels if labels else
-                           "Ich finde diese Adresse nicht eindeutig. Kannst du Strasse, Hausnummer und Ort angeben?")
-                if location["status"] == "not_found":
-                    message = f"Kein Treffer für «{address}». Kannst du die Adresse prüfen?"
-                elif location["partial"]:
-                    message = "Adresssuche unvollständig. " + message
-                if saved := intent.get("address_completion"):
-                    args["address"] = saved
-                clarify(result, message, "point")
-                return
-            point = location["candidates"][0]
-        elif "easting" in args and "northing" in args:
-            point = {"easting": args["easting"], "northing": args["northing"]}
-        else:
-            clarify(result, "Für welche Adresse oder welche LV95-Koordinaten soll ich die Daten abfragen?", "point")
-            return
-        result["point"] = point
-        data = await chat_lookup(request, "query_features", dataset_id=layer_id,
-                                 easting=point["easting"], northing=point["northing"])
-        result["data"] = {"type": "feature_results", **data}
-        return
+            args["id"] = layer_id
 
     details = await chat_lookup(request, "get_layer_details", id=layer_id)
     if goal == "get_layer_details":
@@ -791,8 +799,10 @@ async def run_intent(request, payload, index, intent, deadline):
                     clarify(result, "Welche LV95-Koordinaten soll ich auf der Karte zentrieren?")
             elif goal in {"search_objects", "zoom_to_result"}:
                 await object_result(request, payload, result, intent)
+            elif goal == "query_features":
+                await feature_result(request, result, intent)
             else:
-                await layer_result(request, payload, result, intent)
+                await layer_result(request, result, intent)
     except TimeoutError:
         result["error"] = "chatTimeout"
     except HTTPException as exc:

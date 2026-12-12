@@ -1,5 +1,6 @@
 import json
 import re
+from unicodedata import normalize
 
 from schemas import (
     CATALOG_ID, EASTING, MAX_INTENTS, MAX_LAYER_RESULTS, NORTHING, OBJECT_FILTERS, REPLY_LENGTH, SCALE, SEARCH_TEXT,
@@ -163,7 +164,7 @@ def classification_messages(chat, filters):
 
 
 def object_words(value):
-    return " ".join(re.findall(r"[^\W_]+", value.casefold()))
+    return " ".join(re.findall(r"[^\W_]+", normalize("NFC", value).casefold()))
 
 
 def words(value):
@@ -190,7 +191,7 @@ def contains_phrase(text, phrase):
 
 
 def address_fields(text):
-    text = " ".join(text.casefold().replace(",", " ").split())
+    text = " ".join(normalize("NFC", text).casefold().replace(",", " ").split())
     match = ADDRESS_PARTS.fullmatch(text)
     return match.groups(default="") if match else None
 
