@@ -421,16 +421,36 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(retry["args"]["dataset_id"], FEATURE_IDS[0])
             self.assertEqual(geo.call_count, 2)
             self.assert_feature_call(geo, FEATURE_IDS[0], PLACES[address])
+            self.assertEqual(retry["candidates"], pending["candidates"])
         for message, args, ident in [
             ("nochmals", {}, FEATURE_IDS[0]),
             ("Nimm stattdessen fixture.fach.korrigiert", {"dataset_id": "fixture.fach.korrigiert"},
              "fixture.fach.korrigiert"),
+            (FEATURE_TITLES[1], {}, FEATURE_IDS[1]),
+            ("Nimm stattdessen " + FEATURE_TITLES[1], {}, FEATURE_IDS[1]),
         ]:
             with self.subTest(message=message), patch("app.get_geo", side_effect=feature_geo) as geo:
+                model_calls = len(self.requests)
                 resolved = self.send({"message": message, "pending": [retry]},
-                                     model(intent("query_features", message, args=args, resume=1))).json()
-                self.assertEqual(resolved["pending"], [])
+                                     model(intent("query_features", message, args=args, resume=1)))
+                self.assertEqual(resolved.status_code, 200)
+                body = resolved.json()
+                self.assertIsNone(body["results"][0].get("clarification"))
+                self.assertEqual(body["pending"], [])
+                self.assertEqual(len(self.requests) - model_calls, 1)
+                self.assertEqual(geo.call_count, 2)
+                self.assertEqual(geo.call_args_list[0].args[:2], (
+                    "/api/search/v2/", {"searchtext": address.lower(), "filter": address_layer, "limit": 25}))
                 self.assert_feature_call(geo, ident, PLACES[address])
+        text = f"Statt {FEATURE_TITLES[1]} frage Bauzonen an der Ufergasse 2 in Testort ab"
+        for args in ({}, {"address": "Ufergasse 2 Testort"}):
+            with self.subTest(args=args), patch("app.get_geo") as geo:
+                response = self.send({"message": text, "pending": [retry]},
+                                     model(intent("query_features", text, args=args, resume=1)))
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("clarification", response.json()["results"][0])
+                self.assertEqual(response.json()["pending"][0]["args"]["address"], args.get("address", address))
+                geo.assert_not_called()
 
     def test_object_search_uses_live_theme_scope_and_rejects_other_filters(self):
         async def geo(path, params, *errors):

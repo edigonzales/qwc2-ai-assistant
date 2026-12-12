@@ -227,7 +227,7 @@ def continued_address(address, saved, target, message):
     return None, False
 
 
-def feature_topic_question(prior, args, target, message, single_intent):
+def feature_topic_question(prior, args, target, message, single_intent, candidate):
     selected = prior.args.get("dataset_id")
     if not selected:
         return False
@@ -249,7 +249,9 @@ def feature_topic_question(prior, args, target, message, single_intent):
     if (correction or point_change) and not explicit_change:
         # A correction can be about the place alone. For «stattdessen», its object follows the marker.
         if correction and correction[0] not in {"statt", "anstatt", "anstelle"}:
-            context = context[correction.end():]
+            context = context[correction.end():].strip()
+            if candidate and context == object_words(candidate.title):
+                return False
         for unchanged in (original, object_words(selected)):
             if unchanged:
                 context = re.sub(r"\b" + re.escape(unchanged) + r"\b", " ", context)
@@ -332,7 +334,7 @@ def feature_resume(chat, index, target, args):
     if len(identified) > 1 or (choices and (len(choices) != 1 or choices[0][0] != index)):
         return None, "Welche offene Fachabfrage und welchen Datensatz meinst du? Du kannst auch auf Auswählen klicken."
     if choices:
-        return choices[0][1].id, None
+        return choices[0][1], None
     if ident := args.get("dataset_id"):
         matching = [(number, item) for number, item in scope
                     if item.args.get("dataset_id") == ident or any(row.id == ident for row in item.candidates)]
@@ -390,8 +392,12 @@ def read_intents(declaration, chat):
                 args["address"] = address
                 if completed:
                     intent["address_completion"] = saved
+        feature_choice = None
         if prior and goal == "query_features" and "question" not in intent:
-            if feature_topic_question(prior, args, target, chat.message, len(declaration["intents"]) == 1):
+            if not args:
+                feature_choice = feature_resume(chat, index, target, args)
+            candidate = feature_choice[0] if feature_choice else None
+            if feature_topic_question(prior, args, target, chat.message, len(declaration["intents"]) == 1, candidate):
                 intent["clarify_dataset"] = True
         if query := args.get("query"):
             query_words, target_words = words(query), words(target)
@@ -410,11 +416,11 @@ def read_intents(declaration, chat):
         if number:
             args["id"] = layer_refs[number - 1].id
         if prior and goal == "query_features":
-            selected, question = feature_resume(chat, index, target, args)
+            selected, question = feature_choice or feature_resume(chat, index, target, args)
             if question:
                 intent["question"] = question
             if selected and "clarify_dataset" not in intent:
                 args.pop("query", None)
-                args["dataset_id"] = selected
+                args["dataset_id"] = selected.id
     intents = declaration["intents"]
     return {"intents": intents, "reply": "" if intents else declaration.get("reply", "").strip()}
