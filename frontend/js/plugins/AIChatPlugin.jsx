@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useSelector, useStore} from 'react-redux';
 
 import SideBar from 'qwc2/components/SideBar';
@@ -7,22 +7,23 @@ import Spinner from 'qwc2/components/widgets/Spinner';
 import LocaleUtils from 'qwc2/utils/LocaleUtils';
 
 import limits from '../../../shared/limits.json' with {type: 'json'};
-import {errorCode, runConversation} from './aichat/conversation.mjs';
+import {errorCode, stopConversation, submitConversation} from './aichat/conversation.mjs';
 import {createDiagnostics} from './aichat/diagnostics.mjs';
-import {actionLabel, errorLabel, metadataNotice, presentTurn} from './aichat/presentation';
+import {actionLabel, errorLabel, metadataNotice, pendingLayerLists, presentTurn} from './aichat/presentation';
 import {createQwcCommandExecutor, zoomToObject} from './aichat/qwc';
-import {numberedLayer, selectLayer} from './aichat/tools.mjs';
+import {selectLayer} from './aichat/tools.mjs';
 
 import './style/AIChat.css';
 
 export default function AIChatPlugin() {
     const store = useStore();
     const locale = useSelector(state => state.locale.current);
-    const theme = useSelector(state => state.theme);
+    const theme = useSelector(state => state.theme.current);
     const active = useRef(null);
     const scroll = useRef(null);
     const latest = useRef(null);
     const nextMessage = useRef(0);
+    // A confirmed partial turn updates the request snapshot synchronously on cancellation.
     const pendingIntents = useRef(null);
     const [input, setInput] = useState('');
     const [turns, setTurns] = useState([]);
@@ -35,24 +36,43 @@ export default function AIChatPlugin() {
     const [error, setError] = useState(null);
     const [details, setDetails] = useState(null);
     const [notice, setNotice] = useState(null);
+    const openLists = pendingLayerLists(pendingIntents.current?.theme === theme ? pendingIntents.current.items : []);
 
-    useEffect(() => () => active.current?.abort(), []);
+    const cancel = useCallback((discard = false) => {
+        stopConversation(active, discard);
+        setPending('');
+        setBusy(false);
+    }, []);
+
+    useEffect(() => {
+        let previous = store.getState().theme;
+        const unsubscribe = store.subscribe(() => {
+            const next = store.getState().theme;
+            const changed = next.current !== previous.current || (next.switching && !previous.switching);
+            previous = next;
+            if (changed) {
+                cancel(true);
+                pendingIntents.current = null;
+                setLayerResults(null);
+                setObjectResults(null);
+                setObjectNotice(null);
+                setDetails(null);
+                setNotice(null);
+            }
+        });
+        return () => {
+            unsubscribe();
+            stopConversation(active, true);
+        };
+    }, [store, cancel]);
     useEffect(() => {
         if (scroll.current && latest.current) {
             scroll.current.scrollTop += latest.current.getBoundingClientRect().top - scroll.current.getBoundingClientRect().top;
         }
     }, [pending, turns, layerResults, objectResults]);
 
-    function cancel() {
-        active.current?.abort();
-        active.current = null;
-        setPending('');
-        setBusy(false);
-    }
-
     function clear() {
-        nextMessage.current++;
-        cancel();
+        cancel(true);
         pendingIntents.current = null;
         setTurns([]);
         setLayerResults(null);
@@ -64,54 +84,62 @@ export default function AIChatPlugin() {
         setNotice(null);
     }
 
-    async function submit(event) {
-        event.preventDefault();
-        const message = input.trim();
+    async function submit(message, selection) {
         if (!message || active.current) return;
+        const {current: turnTheme, switching} = store.getState().theme;
+        if (switching) {
+            setError({code: 'mapNotReady'});
+            return;
+        }
+        const followUp = pendingIntents.current?.theme === turnTheme ? pendingIntents.current.items : [];
+        if (selection && !followUp.some(item => item.list_id === selection.list_id &&
+            item.candidates.some(row => row.id === selection.candidate_id))) {
+            setError({code: 'invalidSelection'});
+            return;
+        }
         const controller = new AbortController();
         const diagnostics = createDiagnostics();
         const turnKey = ++nextMessage.current;
         active.current = controller;
-        setInput('');
+        if (!selection) setInput('');
         setError(null);
         setNotice(null);
         setPending(message);
         setObjectNotice(null);
         setBusy(true);
-        const turnTheme = store.getState().theme;
-        const followUp = pendingIntents.current && pendingIntents.current.theme === turnTheme ? pendingIntents.current.items : [];
         try {
             const executeCommand = createQwcCommandExecutor(store, controller.signal);
             const history = turns.filter(({assistant}) => assistant)
                 .map(({user, assistant}) => ({user, assistant}));
-            const response = await runConversation({
-                message, history, lastResults: results, themeId: turnTheme?.current?.id, executeCommand, signal: controller.signal, diagnostics,
-                pending: followUp.map(({goal, target, query}) => ({goal, target, query})),
-                checkTheme: () => {
-                    if (store.getState().theme !== turnTheme) throw new Error('themeChanged');
+            const checkTheme = () => {
+                const current = store.getState().theme;
+                if (current.current !== turnTheme || current.switching) throw new Error('themeChanged');
+            };
+            await submitConversation(active, controller, {
+                message, selection, history, lastResults: results, themeId: turnTheme?.id,
+                executeCommand, diagnostics, pending: followUp, checkTheme
+            }, response => {
+                const {answer, presented, objectRows, nextPending, confirmations, issue} =
+                    presentTurn(LocaleUtils, response, turnKey, followUp);
+                pendingIntents.current = {theme: turnTheme, items: nextPending};
+                const turn = {user: message, assistant: answer, key: turnKey};
+                setTurns(previous => [...previous, turn].slice(-limits.historyTurns));
+                if (presented) {
+                    setLayerResults({theme: turnTheme, rows: presented});
+                    setDetails(null);
                 }
-            });
-            if (turnKey !== nextMessage.current) return;
-            const {answer, presented, objectRows, nextPending, confirmations, issue} =
-                presentTurn(LocaleUtils, response, turnKey, followUp);
-            pendingIntents.current = {theme: turnTheme, items: nextPending};
-            const turn = {user: message, assistant: answer, key: turnKey};
-            setTurns(previous => [...previous, turn].slice(-limits.historyTurns));
-            if (presented) {
-                setLayerResults({theme: turnTheme, rows: presented});
-                setDetails(null);
-            }
-            if (objectRows) setObjectResults({theme: turnTheme, turn: turnKey, rows: objectRows});
-            diagnostics.record('chat.display', {
-                display: confirmations ? 'map_confirmation' : issue ? 'error' : presented || objectRows ? 'results' : 'text',
-                result_count: presented?.length, confirmations, error: issue
+                if (objectRows) setObjectResults({theme: turnTheme, turn: turnKey, rows: objectRows});
+                diagnostics.record('chat.display', {
+                    display: confirmations ? 'map_confirmation' : issue ? 'error' : presented || objectRows ? 'results' : 'text',
+                    result_count: presented?.length, confirmations, error: issue
+                });
             });
         } catch (err) {
             diagnostics.record('chat.display', {display: controller.signal.aborted ? 'aborted' : 'error',
                 error: controller.signal.aborted ? undefined : errorCode(err)});
             if (!controller.signal.aborted) {
                 setError({code: errorCode(err)});
-                setInput(message);
+                if (!selection) setInput(message);
             }
         } finally {
             if (active.current === controller) cancel();
@@ -119,14 +147,16 @@ export default function AIChatPlugin() {
     }
 
     function showObject(object) {
-        if (active.current || objectResults?.theme !== store.getState().theme) return;
+        if (active.current || objectResults?.theme !== store.getState().theme.current) return;
         setError(null);
         setObjectNotice(null);
         try {
             const result = zoomToObject(store, object);
-            if (pendingIntents.current?.theme === objectResults.theme) {
-                pendingIntents.current.items = pendingIntents.current.items.filter(item =>
-                    item.turn !== objectResults.turn || item.source_intent !== object.intent);
+            const previous = pendingIntents.current;
+            if (previous?.theme === objectResults.theme) {
+                pendingIntents.current = {...previous, items: previous.items.filter(item =>
+                    object.pendingId ? item.id !== object.pendingId :
+                        item.turn !== objectResults.turn || item.source_intent !== object.intent)};
             }
             setObjectNotice({ref: object.ref, text: actionLabel(LocaleUtils, 'zoom_to_point', result)});
         } catch (err) {
@@ -134,9 +164,13 @@ export default function AIChatPlugin() {
         }
     }
 
-    async function resultAction(number, detailsOnly = false) {
-        const layer = numberedLayer(results, number);
-        if (!layer || active.current || layerResults.theme !== store.getState().theme) return;
+    async function resultAction(layer, key, detailsOnly = false) {
+        const currentTheme = store.getState().theme;
+        if (active.current || currentTheme.switching || theme !== currentTheme.current) return;
+        if (layer.selection && !detailsOnly) {
+            await submit(layer.title, layer.selection);
+            return;
+        }
         const name = detailsOnly ? 'get_layer_details' : layer.action;
         const controller = new AbortController();
         const diagnostics = createDiagnostics();
@@ -147,15 +181,15 @@ export default function AIChatPlugin() {
         const start = performance.now();
         try {
             const executeCommand = createQwcCommandExecutor(store, controller.signal);
-            const pendingState = pendingIntents.current;
-            const selected = await selectLayer(LocaleUtils, layer, detailsOnly, executeCommand, pendingState?.items,
+            const selected = await selectLayer(LocaleUtils, layer, detailsOnly, executeCommand, pendingIntents.current?.items,
                 {signal: controller.signal, diagnostics});
             controller.signal.throwIfAborted();
+            if (theme !== store.getState().theme.current) throw new Error('themeChanged');
             if (detailsOnly) {
-                setDetails(selected.details);
+                setDetails({key, data: selected.details});
             } else {
-                setNotice({number, text: selected.text});
-                if (pendingState?.theme === store.getState().theme) pendingState.items = selected.pending;
+                setNotice(selected.text);
+                if (pendingIntents.current?.theme === theme) pendingIntents.current = {theme, items: selected.pending};
             }
             diagnostics.record('result.action', {tool: name, duration_ms: performance.now() - start, map_confirmed: !detailsOnly});
         } catch (err) {
@@ -167,8 +201,49 @@ export default function AIChatPlugin() {
         }
     }
 
+    function resultList(rows, listKey, subject) {
+        return (
+            <React.Fragment key={listKey}>
+                {subject ? <div className="aichat-theme">{subject}</div> : null}
+                <ol aria-label={subject || LocaleUtils.tr('aichat.results')} className="aichat-results">
+                    {rows.map((layer, index) => {
+                        const key = listKey + ':' + index;
+                        const detail = details?.key === key ? details.data : null;
+                        return (
+                            <li key={key}>
+                                {layer.subject ? <div className="aichat-theme">{layer.subject}</div> : null}
+                                <strong>{layer.title}</strong>
+                                {layer.themeTitle ? <div className="aichat-theme">{layer.themeTitle}</div> : null}
+                                {layer.description ? <p>{layer.description}</p> : null}
+                                <div className="aichat-buttons">
+                                    <button className="button" disabled={busy} onClick={() => resultAction(layer, key, true)} type="button">
+                                        {LocaleUtils.tr('aichat.details')}
+                                    </button>
+                                    {layer.action || layer.selection ? (
+                                        <button className="button" disabled={busy} onClick={() => resultAction(layer, key)} type="button">
+                                            {layer.selection ? LocaleUtils.tr('aichat.select') :
+                                                layer.action === 'remove_layer' ? LocaleUtils.tr('aichat.remove') : LocaleUtils.tr('aichat.show')}
+                                        </button>
+                                    ) : <small>{layer.id}</small>}
+                                </div>
+                                {detail ? (
+                                    <div className="aichat-detail">
+                                        {detail.metadata_truncated && detail.title !== layer.title ? <strong>{detail.title}</strong> : null}
+                                        {detail.metadata_truncated ? <p>{metadataNotice(LocaleUtils, detail)}</p> : null}
+                                        <p>{detail.description}</p>
+                                        <small>{detail.id}</small>
+                                    </div>
+                                ) : null}
+                            </li>
+                        );
+                    })}
+                </ol>
+            </React.Fragment>
+        );
+    }
+
     return (
-        <SideBar icon="catalog" id="AIChat" minWidth="min(18em, 100vw)" onHide={cancel} side="right"
+        <SideBar icon="catalog" id="AIChat" minWidth="min(18em, 100vw)" onHide={() => cancel()} side="right"
             title={LocaleUtils.tr('appmenu.items.AIChat')} width="min(26em, 100vw)">
             <div className="aichat" lang={locale} role="body">
                 <div aria-live="polite" className="aichat-scroll" ref={scroll} role="log">
@@ -179,37 +254,9 @@ export default function AIChatPlugin() {
                                 ref={!pending && turn === turns.at(-1) ? latest : null}>{turn.assistant}</p>
                         </React.Fragment>
                     ))}
-                    {results.length > 0 ? (
-                        <ol aria-label={LocaleUtils.tr('aichat.results')} className="aichat-results">
-                            {results.map((layer, index) => (
-                                <li key={index + layer.id}>
-                                    {layer.subject ? <div className="aichat-theme">{layer.subject}</div> : null}
-                                    <strong>{layer.title}</strong>
-                                    {layer.themeTitle ? <div className="aichat-theme">{layer.themeTitle}</div> : null}
-                                    {layer.description ? <p>{layer.description}</p> : null}
-                                    <div className="aichat-buttons">
-                                        <button className="button" disabled={busy} onClick={() => resultAction(index + 1, true)} type="button">
-                                            {LocaleUtils.tr('aichat.details')}
-                                        </button>
-                                        {layer.action ? (
-                                            <button className="button" disabled={busy} onClick={() => resultAction(index + 1)} type="button">
-                                                {layer.action === 'remove_layer' ? LocaleUtils.tr('aichat.remove') : LocaleUtils.tr('aichat.show')}
-                                            </button>
-                                        ) : <small>{layer.id}</small>}
-                                    </div>
-                                    {details?.id === layer.id ? (
-                                        <div className="aichat-detail">
-                                            {details.metadata_truncated && details.title !== layer.title ? <strong>{details.title}</strong> : null}
-                                            {details.metadata_truncated ? <p>{metadataNotice(LocaleUtils, details)}</p> : null}
-                                            <p>{details.description}</p>
-                                            <small>{details.id}</small>
-                                        </div>
-                                    ) : null}
-                                    {notice?.number === index + 1 ? <p role="status">{notice.text}</p> : null}
-                                </li>
-                            ))}
-                        </ol>
-                    ) : null}
+                    {results.length > 0 ? resultList(results, 'latest') : null}
+                    {openLists.map(list => resultList(list.rows, list.key, list.subject))}
+                    {notice ? <p role="status">{notice}</p> : null}
                     {objectResults && objectResults.theme === theme && objectResults.rows.length > 0 ? (
                         <ul aria-label={LocaleUtils.tr('aichat.objectResults')} className="aichat-results">
                             {objectResults.rows.map(object => (
@@ -233,7 +280,10 @@ export default function AIChatPlugin() {
                 {error ? <p className="aichat-error" role="alert">
                     {errorLabel(LocaleUtils, error.code)}
                 </p> : null}
-                <form className="aichat-compose" onSubmit={submit}>
+                <form className="aichat-compose" onSubmit={event => {
+                    event.preventDefault();
+                    submit(input.trim());
+                }}>
                     {busy ? <div className="aichat-busy" role="status"><Spinner /> {LocaleUtils.tr('aichat.loading')}</div> : null}
                     <InputContainer>
                         <textarea aria-label={LocaleUtils.tr('aichat.question')} maxLength={limits.messageLength}
@@ -242,7 +292,7 @@ export default function AIChatPlugin() {
                     </InputContainer>
                     <div className="aichat-buttons">
                         <button className="button" disabled={busy || !input.trim()} type="submit">{LocaleUtils.tr('aichat.send')}</button>
-                        {busy ? <button className="button" onClick={cancel} type="button">{LocaleUtils.tr('aichat.cancel')}</button> : null}
+                        {busy ? <button className="button" onClick={() => cancel()} type="button">{LocaleUtils.tr('aichat.cancel')}</button> : null}
                         <button className="button" onClick={clear} type="button">{LocaleUtils.tr('aichat.clear')}</button>
                     </div>
                 </form>

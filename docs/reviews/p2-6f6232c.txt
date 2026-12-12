@@ -1,0 +1,1250 @@
+[0m
+> build · deepseek-flash
+I'll start by verifying the review copy, git state, and reading the governing instructions/skills.
+[0m✗ [0mcd /private/tmp/qwc-p2-review.QKUr6K/review-2 && git cat-file -t 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94; git cat-file -t 68a877acce8d64ed094afd152355cefbb711f9da; git cat-file -t d648f86f59cdd0527230fdeb7794d77b1c1cd2b4; ls -la; ls -la docs 2>/dev/null | head -40 failed
+[91m[1mError: [0mPermission denied: shell
+[0m$ [0mpwd; git rev-parse --show-toplevel; git status --porcelain=v1; git rev-parse HEAD; git log --oneline -12
+/tmp/qwc-p2-review.QKUr6K/review-2
+/private/tmp/qwc-p2-review.QKUr6K/review-2
+6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94
+6f6232c Keep dataset and theme scope through pending clarifications
+d648f86 Continue pending GIS point queries with scoped dataset choices
+68a877a Merge P1 fachliche Zuverlaessigkeit
+cf8f29e Record the P1 presentation closeout and independent review
+8fc472b Use the shared chat reply budget and flag truncated layer metadata
+0640bf1 Document P1 scope, live checks and unmodified OpenCode reviews
+15ed8c4 Scope catalog totals to foreground and flag truncated object labels
+32b8f25 Keep scoped results through cancellation and require complete, grounded catalog matches
+3868a55 Verify shared address and layer choices, preserve per-intent results and remove selected QWC layers
+4d9b72e Merge the FastAPI and Java documentation updates
+1dc7979 Record the backend documentation review
+d17f30f Link both backends from the code overview
+> build · deepseek-flash
+[0m✗ [0mgit cat-file -t 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94; git cat-file -t 68a877acce8d64ed094afd152355cefbb711f9da; git cat-file -t d648f86f59cdd0527230fdeb7794d77b1c1cd2b4; git status --porcelain=v1 | head; git diff --stat 68a877acce8d64ed094afd152355cefbb711f9da 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94 failed
+[91m[1mError: [0mPermission denied: shell
+[0m→ [0mRead . 
+> build · deepseek-flash
+[0m$ [0mgit status --porcelain=v1
+(no output)
+> build · deepseek-flash
+[0m✗ [0mgit cat-file -t 68a877acce8d64ed094afd152355cefbb711f9da failed
+[91m[1mError: [0mPermission denied: shell
+> build · deepseek-flash
+[0m$ [0mgit rev-parse 68a877acce8d64ed094afd152355cefbb711f9da^{commit} 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94^{commit} d648f86f59cdd0527230fdeb7794d77b1c1cd2b4^{commit}
+68a877acce8d64ed094afd152355cefbb711f9da
+6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94
+d648f86f59cdd0527230fdeb7794d77b1c1cd2b4
+[0m$ [0mgit diff --stat 68a877acce8d64ed094afd152355cefbb711f9da 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94
+README.md                                   |  30 ++-
+ assistant/app.py                            | 206 +++++++++++++++++----
+ assistant/intents.py                        | 150 ++++++++++++---
+ assistant/test_chat.py                      | 276 ++++++++++++++++++++++++++--
+ frontend/dev/conversation.test.mjs          |  71 ++++++-
+ frontend/js/plugins/AIChatPlugin.jsx        | 198 ++++++++++++--------
+ frontend/js/plugins/aichat/conversation.mjs |  20 +-
+ frontend/js/plugins/aichat/presentation.js  |  30 ++-
+ frontend/js/plugins/aichat/tools.mjs        |   3 +-
+ frontend/static/translations/de-CH.json     |   3 +
+ frontend/static/translations/en-US.json     |   3 +
+ frontend/static/translations/tsconfig.json  |   3 +
+ 12 files changed, 811 insertions(+), 182 deletions(-)
+> build · deepseek-flash
+[0m→ [0mRead .agents/skills/review-change/SKILL.md 
+[0m→ [0mRead .agents/skills/qwc2-integration/SKILL.md 
+[0m→ [0mRead .agents/skills/simplify-change/SKILL.md 
+> build · deepseek-flash
+[0m$ [0mgit log --oneline --decorate 68a877acce8d64ed094afd152355cefbb711f9da..6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94
+6f6232c (HEAD -> feat/p2-dialogfortsetzung) Keep dataset and theme scope through pending clarifications
+d648f86 Continue pending GIS point queries with scoped dataset choices
+[0m$ [0mgit diff --stat d648f86f59cdd0527230fdeb7794d77b1c1cd2b4 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94
+assistant/app.py                     |  3 ++-
+ assistant/intents.py                 | 11 +++++++---
+ assistant/test_chat.py               | 39 ++++++++++++++++++++++++++++--------
+ frontend/js/plugins/AIChatPlugin.jsx | 35 +++++++++++++++++++-------------
+ 4 files changed, 62 insertions(+), 26 deletions(-)
+> build · deepseek-flash
+[0m$ [0mgit diff d648f86f59cdd0527230fdeb7794d77b1c1cd2b4 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94 -- assistant/app.py assistant/intents.py
+diff --git a/assistant/app.py b/assistant/app.py
+index 7ce1d92..45ae1d2 100644
+--- a/assistant/app.py
++++ b/assistant/app.py
+@@ -858,7 +858,8 @@ def update_pending(payload, intents, results):
+             # The result reports completeness. The pending list supplies the actual rows and numbering.
+             data["type"] = "pending_layers"
+             data["count"] = len(data.pop("layers"))
+-        elif waiting_for == "dataset" and not intent.get("reuse_candidates"):
++        elif (waiting_for == "dataset" and not intent.get("reuse_candidates")) or (
++                dataset and result.get("error") != "datasetUnavailable"):
+             item.pop("candidates", None)
+             item.pop("list_id", None)
+         item.setdefault("candidates", [])
+diff --git a/assistant/intents.py b/assistant/intents.py
+index 2976790..544f2c7 100644
+--- a/assistant/intents.py
++++ b/assistant/intents.py
+@@ -91,6 +91,7 @@ Beispiel: «den zweiten für Klosterplatz 1 Solothurn» ergibt
+ {"goal":"query_features","target":"den zweiten für Klosterplatz 1 Solothurn","resume":1}.
+ Für «Langendorfstrasse 19b in Solothurn» als fehlenden Ort setze args.address und resume,
+ ohne alte Titel, IDs oder Adressen zu wiederholen. Bei «nochmals» setze resume ohne args.
++Wenn ein gewählter Datensatz auf den Ort wartet, ist die Ortsangabe keine neue Datensatzauswahl.
+ Wenn mehrere offene Aufträge plausibel sind, frage nach Aufgabe oder Auswahl statt zu raten.
+ Die Listen in pending gehören jeweils genau zu diesem Auftrag. latest_layers gilt nur für neue Layeraufträge.
+ Bei einer Fortsetzung eines Layerauftrags bezieht sich layer_result_number auf dessen eigene Liste.
+@@ -205,7 +206,7 @@ def feature_resume(chat, index, target, args):
+     title_pattern = re.compile(r"\b(?:" + "|".join(map(re.escape, names)) + r")\b") if names else None
+     mentions = set(title_pattern.findall(text)) if title_pattern else set()
+     numbers = dataset_numbers(text) & dataset_numbers(message)
+-    by_number = bool(numbers and text not in mentions and "dataset_id" not in args)
++    by_number = bool(numbers and text not in mentions and "dataset_id" not in args and not point_args)
+     # Merely naming a shared candidate does not identify a task whose search term is the same.
+     subject = title_pattern.sub(" ", text) if title_pattern and not by_number else text
+     if ident := args.get("dataset_id"):
+@@ -229,6 +230,8 @@ def feature_resume(chat, index, target, args):
+                if number in scoped_numbers and name in mentions]
+     if by_number:
+         lists = [(number, item.candidates) for number, item in scope if item.candidates]
++        if not lists and len(scope) == 1 and scope[0][1].waiting_for == "point":
++            return None, "Nenne die vollständige Adresse oder die LV95-Koordinaten des gewünschten Punkts."
+         if len(lists) != 1 or len(numbers) != 1:
+             return None, "Für welche offene Fachabfrage gilt diese Nummer? Nenne den Auftrag oder klicke auf Auswählen."
+         number, candidates = lists[0]
+@@ -298,8 +301,10 @@ def read_intents(declaration, chat):
+                     raise ValueError("unspecified object query")
+                 if old_query and not words(old_query) <= query_words:
+                     args["query"] = f"{old_query} {query}"
+-                    if not valid(args["query"], SEARCH_TEXT):
+-                        raise ValueError("resumed query exceeds limits")
++                elif old_query and (addition := target_words - prior_words) and not addition & query_words:
++                    args["query"] = f"{query} {target}"
++                if not valid(args["query"], SEARCH_TEXT):
++                    raise ValueError("resumed query exceeds limits")
+             elif any(not any(word in term or term in word for term in target_words) for word in query_words):
+                 raise ValueError("unspecified layer query")
+         if number:
+> build · deepseek-flash
+[0m$ [0mgit diff d648f86f59cdd0527230fdeb7794d77b1c1cd2b4 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94 -- frontend/js/plugins/AIChatPlugin.jsx frontend/dev/conversation.test.mjs
+diff --git a/frontend/js/plugins/AIChatPlugin.jsx b/frontend/js/plugins/AIChatPlugin.jsx
+index d37e34e..f6b0f9b 100644
+--- a/frontend/js/plugins/AIChatPlugin.jsx
++++ b/frontend/js/plugins/AIChatPlugin.jsx
+@@ -18,7 +18,7 @@ import './style/AIChat.css';
+ export default function AIChatPlugin() {
+     const store = useStore();
+     const locale = useSelector(state => state.locale.current);
+-    const theme = useSelector(state => state.theme);
++    const theme = useSelector(state => state.theme.current);
+     const active = useRef(null);
+     const scroll = useRef(null);
+     const latest = useRef(null);
+@@ -47,9 +47,10 @@ export default function AIChatPlugin() {
+     useEffect(() => {
+         let previous = store.getState().theme;
+         const unsubscribe = store.subscribe(() => {
+-            const current = store.getState().theme;
+-            if (current !== previous) {
+-                previous = current;
++            const next = store.getState().theme;
++            const changed = next.current !== previous.current || (next.switching && !previous.switching);
++            previous = next;
++            if (changed) {
+                 cancel();
+                 setPendingIntents(null);
+                 setLayerResults(null);
+@@ -85,7 +86,11 @@ export default function AIChatPlugin() {
+ 
+     async function submit(message, selection) {
+         if (!message || active.current) return;
+-        const turnTheme = store.getState().theme;
++        const {current: turnTheme, switching} = store.getState().theme;
++        if (switching) {
++            setError({code: 'mapNotReady'});
++            return;
++        }
+         const followUp = pendingIntents?.theme === turnTheme ? pendingIntents.items : [];
+         if (selection && !followUp.some(item => item.list_id === selection.list_id &&
+             item.candidates.some(row => row.id === selection.candidate_id))) {
+@@ -106,15 +111,16 @@ export default function AIChatPlugin() {
+             const executeCommand = createQwcCommandExecutor(store, controller.signal);
+             const history = turns.filter(({assistant}) => assistant)
+                 .map(({user, assistant}) => ({user, assistant}));
++            const checkTheme = () => {
++                const current = store.getState().theme;
++                if (current.current !== turnTheme || current.switching) throw new Error('themeChanged');
++            };
+             const response = await runConversation({
+-                message, selection, history, lastResults: results, themeId: turnTheme?.current?.id,
+-                executeCommand, signal: controller.signal, diagnostics, pending: followUp,
+-                checkTheme: () => {
+-                    if (store.getState().theme !== turnTheme) throw new Error('themeChanged');
+-                }
++                message, selection, history, lastResults: results, themeId: turnTheme?.id,
++                executeCommand, signal: controller.signal, diagnostics, pending: followUp, checkTheme
+             });
+             controller.signal.throwIfAborted();
+-            if (store.getState().theme !== turnTheme) throw new Error('themeChanged');
++            checkTheme();
+             const {answer, presented, objectRows, nextPending, confirmations, issue} =
+                 presentTurn(LocaleUtils, response, turnKey, followUp);
+             setPendingIntents({theme: turnTheme, items: nextPending});
+@@ -142,7 +148,7 @@ export default function AIChatPlugin() {
+     }
+ 
+     function showObject(object) {
+-        if (active.current || objectResults?.theme !== store.getState().theme) return;
++        if (active.current || objectResults?.theme !== store.getState().theme.current) return;
+         setError(null);
+         setObjectNotice(null);
+         try {
+@@ -159,7 +165,8 @@ export default function AIChatPlugin() {
+     }
+ 
+     async function resultAction(layer, key, detailsOnly = false) {
+-        if (active.current || theme !== store.getState().theme) return;
++        const currentTheme = store.getState().theme;
++        if (active.current || currentTheme.switching || theme !== currentTheme.current) return;
+         if (layer.selection && !detailsOnly) {
+             await submit(layer.title, layer.selection);
+             return;
+@@ -177,7 +184,7 @@ export default function AIChatPlugin() {
+             const selected = await selectLayer(LocaleUtils, layer, detailsOnly, executeCommand, pendingIntents?.items,
+                 {signal: controller.signal, diagnostics});
+             controller.signal.throwIfAborted();
+-            if (theme !== store.getState().theme) throw new Error('themeChanged');
++            if (theme !== store.getState().theme.current) throw new Error('themeChanged');
+             if (detailsOnly) {
+                 setDetails({key, data: selected.details});
+             } else {
+[0m$ [0mwc -l P2.diff; git diff 68a877acce8d64ed094afd152355cefbb711f9da 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94 > /tmp/review-full.diff; wc -l /tmp/review-full.diff
+1602 P2.diff
+    1602 /tmp/review-full.diff
+> build · deepseek-flash
+[0m→ [0mRead assistant/intents.py 
+> build · deepseek-flash
+[0m✗ [0mgrep -n "def update_pending" -A 120 assistant/app.py failed
+[91m[1mError: [0mPermission denied: shell
+[0m✗ [0mgrep -n "waiting_for\|candidates\|list_id\|reuse_candidates\|datasetUnavailable" assistant/app.py | head -80 failed
+[91m[1mError: [0mPermission denied: shell
+> build · deepseek-flash
+[0m✱ [0mGrep "waiting_for|candidates|list_id|reuse_candidates|datasetUnavailable" [90min assistant/app.py · 54 matches[0m
+[0m✱ [0mGrep "def update_pending" [90min assistant/app.py · 1 match[0m
+> build · deepseek-flash
+[0m→ [0mRead assistant/app.py [90m[offset=600, limit=400][0m
+[0m→ [0mRead assistant/app.py [90m[offset=40, limit=160][0m
+> build · deepseek-flash
+[0m→ [0mRead assistant/app.py [90m[limit=180, offset=400][0m
+> build · deepseek-flash
+[0m$ [0mgit diff 68a877acce8d64ed094afd152355cefbb711f9da 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94 -- assistant/intents.py
+diff --git a/assistant/intents.py b/assistant/intents.py
+index a426bf7..544f2c7 100644
+--- a/assistant/intents.py
++++ b/assistant/intents.py
+@@ -82,8 +82,21 @@ sind keine Listennummern. Lass layer_result_number und resume weg, wenn kein Bez
+ {"goal":"zoom_to_result","target":"Brunnenthal","args":{"query":"123 Brunnenthal Messen"},"resume":1}.
+ «Langendorfstrasse 19b in Solothurn» als Antwort auf «Gehe bitte zur Adresse» ergibt
+ {"goal":"zoom_to_result","target":"Langendorfstrasse 19b in Solothurn","args":{"query":"Langendorfstrasse 19b Solothurn"},"resume":1}.
+-Setze resume nur beim Beantworten eines offenen Auftrags. Behalte dessen Absicht. Ein neuer Auftrag
+-braucht keinen Bezug. «Blende Altlasten ein und gehe zur Langendorfstrasse 19b in Solothurn» ergibt
++Setze resume nur beim Beantworten eines offenen Auftrags. Verwende dessen number aus pending.
++Behalte dessen Absicht. Erledigte Aufträge aus history werden nicht erneut deklariert.
++Bei query_features mit resume enthält args nur neue oder ausdrücklich korrigierte Angaben.
++Für einen angebotenen Datensatztitel oder dessen Nummer setze target auf die Auswahlwörter aus
++der aktuellen Bitte, einschliesslich des ausdrücklich bezeichneten Auftrags, und lass args dafür weg.
++Beispiel: «den zweiten für Klosterplatz 1 Solothurn» ergibt
++{"goal":"query_features","target":"den zweiten für Klosterplatz 1 Solothurn","resume":1}.
++Für «Langendorfstrasse 19b in Solothurn» als fehlenden Ort setze args.address und resume,
++ohne alte Titel, IDs oder Adressen zu wiederholen. Bei «nochmals» setze resume ohne args.
++Wenn ein gewählter Datensatz auf den Ort wartet, ist die Ortsangabe keine neue Datensatzauswahl.
++Wenn mehrere offene Aufträge plausibel sind, frage nach Aufgabe oder Auswahl statt zu raten.
++Die Listen in pending gehören jeweils genau zu diesem Auftrag. latest_layers gilt nur für neue Layeraufträge.
++Bei einer Fortsetzung eines Layerauftrags bezieht sich layer_result_number auf dessen eigene Liste.
++Verwende layer_result_number nur bei add_layer, remove_layer und get_layer_details.
++Ein neuer Auftrag braucht keinen Bezug. «Blende Altlasten ein und gehe zur Langendorfstrasse 19b in Solothurn» ergibt
+ add_layer für Altlasten und danach zoom_to_result für Langendorfstrasse 19b Solothurn.
+ Bei Bedingungen gib nur Aufträge zurück, die unabhängig ausgeführt werden dürfen."""
+ 
+@@ -107,6 +120,7 @@ INTENT_ITEM = object_schema({
+     "layer_result_number": {"type": "integer", "minimum": 1, "maximum": MAX_LAYER_RESULTS},
+     "resume": {"type": "integer", "minimum": 1, "maximum": MAX_INTENTS},
+ }, required=["goal"])
++
+ INTENT_PARAMETERS = object_schema({
+     "intents": {"type": "array", "maxItems": MAX_INTENTS, "items": INTENT_ITEM},
+     "reply": {"type": "string", "minLength": 1, "maxLength": REPLY_LENGTH, "pattern": r"\S"},
+@@ -118,12 +132,19 @@ DECLARE_INTENTS = {"type": "function", "function": {
+ }}
+ 
+ 
++def valid_intent_args(goal, args):
++    return valid(args, INTENT_ITEM["properties"]["args"]) and args.keys() <= set(GOAL_ARGUMENTS[goal])
++
++
+ def classification_messages(chat, filters):
+     context = {
+         "history": [turn.model_dump() for turn in chat.history],
+         "latest_layers": [{"number": number, "title": item.title}
+                           for number, item in enumerate(chat.last_results, 1)],
+-        "pending": [{"number": number, **item.model_dump(exclude_none=True)}
++        "pending": [{"number": number, "goal": item.goal, "target": item.target,
++                     "args": item.args, "waiting_for": item.waiting_for,
++                     "candidates": [{"number": position, "title": candidate.title}
++                                    for position, candidate in enumerate(item.candidates, 1)]}
+                     for number, item in enumerate(chat.pending, 1)],
+         "object_filters": filters,
+     }
+@@ -158,6 +179,81 @@ def list_number_in_target(number, target):
+     return bool(re.search(rf"\b(?:{names}|{stem}e[mnrs]?)\b", target, re.IGNORECASE))
+ 
+ 
++def contains_phrase(text, phrase):
++    return bool(phrase) and f" {phrase} " in f" {text} "
++
++
++def dataset_numbers(text):
++    # House numbers and coordinates are not list references.
++    digits = re.findall(r"\b(?:nr|nummer|treffer|kandidat|number)\s+(\d{1,2})\b", text)
++    if start := re.match(r"^(\d{1,2})(?:$|\s+(?:für|for|bei|bitte)\b)", text):
++        digits.append(start[1])
++    return {int(number) for number in digits} | {
++        number for number, (names, stem) in enumerate(LAYER_NUMBERS, 1)
++        if re.search(rf"(?:^(?:{names})$|\b{stem}e[mnrs]?\b|\b{names.split('|')[-1]}\b)", text)
++    }
++
++
++def feature_resume(chat, index, target, args):
++    text, message = object_words(target), object_words(chat.message)
++    pool = [(number, item) for number, item in enumerate(chat.pending, 1) if item.goal == "query_features"]
++    point_args = args.keys() & {"address", "easting", "northing"}
++    titles = [(number, candidate, object_words(candidate.title)) for number, item in pool
++              if "dataset_id" not in args and not (item.args.get("dataset_id") and point_args)
++              for candidate in item.candidates if contains_phrase(message, object_words(candidate.title))]
++    # A full title can contain another title. Consume the full name at that occurrence.
++    names = sorted({name for _, _, name in titles}, key=len, reverse=True)
++    title_pattern = re.compile(r"\b(?:" + "|".join(map(re.escape, names)) + r")\b") if names else None
++    mentions = set(title_pattern.findall(text)) if title_pattern else set()
++    numbers = dataset_numbers(text) & dataset_numbers(message)
++    by_number = bool(numbers and text not in mentions and "dataset_id" not in args and not point_args)
++    # Merely naming a shared candidate does not identify a task whose search term is the same.
++    subject = title_pattern.sub(" ", text) if title_pattern and not by_number else text
++    if ident := args.get("dataset_id"):
++        subject = subject.replace(object_words(ident), " ")
++    subject = " ".join(subject.split())
++    anchors = {}
++    for number, item in pool:
++        prior = item.args
++        phrases = [item.target, prior.get("address", ""), prior.get("query", "")]
++        if {"easting", "northing"} <= prior.keys() and all(
++                number_in_target(prior[key], target) and number_in_target(prior[key], chat.message)
++                for key in ("easting", "northing")):
++            anchors.setdefault(("point", prior["easting"], prior["northing"]), set()).add(number)
++        for phrase in map(object_words, phrases):
++            if contains_phrase(subject, phrase) and contains_phrase(message, phrase):
++                anchors.setdefault(phrase, set()).add(number)
++    identified = {number for matches in anchors.values() if len(matches) == 1 for number in matches}
++    scope = [(number, item) for number, item in pool if not identified or number in identified]
++    scoped_numbers = {number for number, _ in scope}
++    choices = [(number, candidate) for number, candidate, name in titles
++               if number in scoped_numbers and name in mentions]
++    if by_number:
++        lists = [(number, item.candidates) for number, item in scope if item.candidates]
++        if not lists and len(scope) == 1 and scope[0][1].waiting_for == "point":
++            return None, "Nenne die vollständige Adresse oder die LV95-Koordinaten des gewünschten Punkts."
++        if len(lists) != 1 or len(numbers) != 1:
++            return None, "Für welche offene Fachabfrage gilt diese Nummer? Nenne den Auftrag oder klicke auf Auswählen."
++        number, candidates = lists[0]
++        position = next(iter(numbers))
++        if not 1 <= position <= len(candidates):
++            return None, "Diese Nummer gehört zu keinem angebotenen Datensatz."
++        choices = [(number, candidates[position - 1])]
++    if len(identified) > 1 or (choices and (len(choices) != 1 or choices[0][0] != index)):
++        return None, "Welche offene Fachabfrage und welchen Datensatz meinst du? Du kannst auch auf Auswählen klicken."
++    if choices:
++        return choices[0][1].id, None
++    if ident := args.get("dataset_id"):
++        matching = [(number, item) for number, item in scope
++                    if item.args.get("dataset_id") == ident or any(row.id == ident for row in item.candidates)]
++        scope = matching or scope
++    if len(scope) != 1 or scope[0][0] != index:
++        return None, "Welche offene Fachabfrage meinst du? Nenne das Thema oder den bisherigen Ort."
++    if not args and not re.search(r"\b(?:erneut|nochmals|noch mal|wiederholen|versuch|versuche|again|retry)\b", text):
++        return None, "Nenne die fehlende Angabe oder wähle einen angebotenen Datensatz."
++    return None, None
++
++
+ def read_intents(declaration, chat):
+     if not valid(declaration, INTENT_PARAMETERS):
+         raise ValueError("invalid intent arguments")
+@@ -166,47 +262,31 @@ def read_intents(declaration, chat):
+     message_words = words(chat.message)
+     for intent in declaration["intents"]:
+         goal, target, args = intent["goal"], intent.get("target", ""), intent.setdefault("args", {})
+-        if args.keys() - set(GOAL_ARGUMENTS[goal]):
++        if not args.keys() <= set(GOAL_ARGUMENTS[goal]):
+             raise ValueError("arguments do not match intent")
+         number = intent.get("layer_result_number")
+-        if number and (goal not in LAYER_GOALS or number > len(chat.last_results) or args):
+-            raise ValueError("invalid layer result reference")
+         prior = None
+         if index := intent.get("resume"):
+             if index > len(chat.pending) or index in resumed or goal != chat.pending[index - 1].goal:
+                 raise ValueError("invalid resumed intent")
+             prior = chat.pending[index - 1]
+             resumed.add(index)
++        layer_refs = prior.candidates if prior and prior.id else chat.last_results
++        if number and (goal not in LAYER_GOALS or number > len(layer_refs) or args):
++            raise ValueError("invalid layer result reference")
+ 
+         if not target and goal not in MAP_READS:
+             raise ValueError("missing intent target")
+-        prior_words = words(prior.target) if prior else set()
+-        allowed_words = message_words if number else message_words | prior_words
++        prior_words = words(prior.target) if prior and goal in OBJECT_GOALS else set()
++        allowed_words = message_words | prior_words
+         if not words(target) <= allowed_words:
+             raise ValueError("unsupported intent target")
+         if number and not list_number_in_target(number, target):
+             raise ValueError("unspecified layer result number")
+-        if prior:
+-            use_whole_message = len(declaration["intents"]) == 1 and words(target) <= prior_words
+-            clarification = chat.message if use_whole_message else target
+-            target = clarification if prior_words <= words(clarification) else f"{prior.target} {clarification}"
+-            if not valid(target, INTENT_TARGET):
+-                raise ValueError("resumed intent target exceeds limits")
+         intent["target"] = target
+ 
+-        if goal in OBJECT_GOALS and prior and prior.query and (query := args.get("query")):
+-            query_words = words(query)
+-            new_words = words(clarification) - prior_words
+-            if not words(prior.query) <= query_words:
+-                query = f"{prior.query} {clarification}"
+-            elif new_words and not new_words & query_words:
+-                query = f"{query} {clarification}"
+-            if not valid(query, SEARCH_TEXT):
+-                raise ValueError("resumed query exceeds limits")
+-            args["query"] = query
+-
+         if ident := args.get("id") or args.get("dataset_id"):
+-            for text in (target, chat.message + (" " + prior.target if prior else "")):
++            for text in (target, chat.message):
+                 if ident not in {word.rstrip(".:") for word in re.findall(r"[\w.:-]+", text)}:
+                     raise ValueError("unspecified layer or dataset ID")
+         if any(key in args and not number_in_target(args[key], target) for key in ("easting", "northing", "scale")):
+@@ -216,9 +296,25 @@ def read_intents(declaration, chat):
+         if query := args.get("query"):
+             query_words, target_words = words(query), words(target)
+             if goal in OBJECT_GOALS:
+-                if not query_words <= target_words:
++                old_query = prior.args.get("query", "") if prior else ""
++                if not query_words <= (target_words | prior_words | words(old_query)):
+                     raise ValueError("unspecified object query")
++                if old_query and not words(old_query) <= query_words:
++                    args["query"] = f"{old_query} {query}"
++                elif old_query and (addition := target_words - prior_words) and not addition & query_words:
++                    args["query"] = f"{query} {target}"
++                if not valid(args["query"], SEARCH_TEXT):
++                    raise ValueError("resumed query exceeds limits")
+             elif any(not any(word in term or term in word for term in target_words) for word in query_words):
+                 raise ValueError("unspecified layer query")
++        if number:
++            args["id"] = layer_refs[number - 1].id
++        if prior and goal == "query_features":
++            selected, question = feature_resume(chat, index, target, args)
++            if question:
++                intent["question"] = question
++            if selected:
++                args.pop("query", None)
++                args["dataset_id"] = selected
+     intents = declaration["intents"]
+     return {"intents": intents, "reply": "" if intents else declaration.get("reply", "").strip()}
+> build · deepseek-flash
+[0m→ [0mRead frontend/js/plugins/AIChatPlugin.jsx 
+[0m✱ [0mGrep "switching|themeLayersList|SET_THEME" [90min frontend · 11 matches[0m
+> build · deepseek-flash
+[0m→ [0mRead frontend/js/plugins/aichat/conversation.mjs 
+[0m→ [0mRead frontend/js/plugins/aichat/presentation.js 
+> build · deepseek-flash
+[0m✗ [0mcat package.json; cat assistant/requirements.txt 2>/dev/null; ls assistant | head -40 failed
+[91m[1mError: [0mPermission denied: shell
+[0m$ [0mgit diff d648f86f59cdd0527230fdeb7794d77b1c1cd2b4 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94 -- assistant/test_chat.py
+diff --git a/assistant/test_chat.py b/assistant/test_chat.py
+index 93cac51..5c9d76e 100644
+--- a/assistant/test_chat.py
++++ b/assistant/test_chat.py
+@@ -161,10 +161,21 @@ class ChatTests(unittest.TestCase):
+             self.assertEqual(chosen["id"], saved[0]["id"])
+             self.assertEqual(chosen["args"]["dataset_id"], FEATURE_IDS[1])
+             self.assertEqual(chosen["waiting_for"], "point")
++            self.assertEqual(chosen["candidates"], [])
++            self.assertNotIn("list_id", chosen)
+             self.assertEqual(geo.call_count, 1)
+             geo.reset_mock()
+-            self.send({"message": address, "pending": [chosen]},
+-                      model(intent("query_features", address, resume=1, args={"address": address})))
++            ordinal = self.send({"message": "die erste", "pending": [chosen]},
++                                model(intent("query_features", "die erste", resume=1))).json()
++            self.assertEqual(ordinal["pending"], [chosen])
++            geo.assert_not_called()
++            stale = self.send({"pending": [chosen], "selection": {
++                "list_id": saved[0]["list_id"], "candidate_id": FEATURE_IDS[0]}})
++            self.assertEqual(stale.json(), {"detail": "invalidSelection"})
++            geo.assert_not_called()
++            answer = "Die erste, " + address
++            self.send({"message": answer, "pending": [chosen]},
++                      model(intent("query_features", answer, resume=1, args={"address": address})))
+             self.assert_feature_call(geo, FEATURE_IDS[1], PLACES[address])
+ 
+             target = "Fachwerte an " + address
+@@ -287,11 +298,16 @@ class ChatTests(unittest.TestCase):
+             self.assertEqual(retry["args"]["dataset_id"], FEATURE_IDS[0])
+             self.assertEqual(geo.call_count, 2)
+             self.assert_feature_call(geo, FEATURE_IDS[0], PLACES[address])
+-        with patch("app.get_geo", side_effect=feature_geo) as geo:
+-            resolved = self.send({"message": "nochmals", "pending": [retry]},
+-                                 model(intent("query_features", "nochmals", resume=1))).json()
+-            self.assertEqual(resolved["pending"], [])
+-            self.assert_feature_call(geo, FEATURE_IDS[0], PLACES[address])
++        for message, args, ident in [
++            ("nochmals", {}, FEATURE_IDS[0]),
++            ("Nimm stattdessen fixture.fach.korrigiert", {"dataset_id": "fixture.fach.korrigiert"},
++             "fixture.fach.korrigiert"),
++        ]:
++            with self.subTest(message=message), patch("app.get_geo", side_effect=feature_geo) as geo:
++                resolved = self.send({"message": message, "pending": [retry]},
++                                     model(intent("query_features", message, args=args, resume=1))).json()
++                self.assertEqual(resolved["pending"], [])
++                self.assert_feature_call(geo, ident, PLACES[address])
+ 
+     def test_object_search_uses_live_theme_scope_and_rejects_other_filters(self):
+         async def geo(path, params, *errors):
+@@ -525,7 +541,14 @@ class ChatTests(unittest.TestCase):
+             self.assertEqual(response.json()["pending"][0]["waiting_for"], "map")
+             self.assertEqual(upstream.call_count, 1)
+             self.assertEqual(upstream.call_args.args[1]["searchtext"], "123 Brunnenthal Messen")
+-        self.assertEqual(len(self.requests), 2)
++
++            upstream.reset_mock()
++            body = self.send({"message": "Brunnenthal", "theme_id": "test", "pending": [pending]}, model(
++                intent("zoom_to_result", "Brunnenthal", args={"query": "123 Messen"}, resume=1)
++            )).json()
++            self.assertEqual(body["results"][0]["command"]["bbox"], extent)
++            self.assertEqual(upstream.call_args.args[1]["searchtext"], "123 Messen Brunnenthal")
++        self.assertEqual(len(self.requests), 3)
+ 
+     def test_failed_resumed_lookup_keeps_pending_and_independent_map_read(self):
+         pending = {"goal": "zoom_to_result", "target": "Grundstück 123 in Messen", "query": "123 Messen"}
+> build · deepseek-flash
+[0m→ [0mRead assistant/test_chat.py [90m[limit=120, offset=470][0m
+> build · deepseek-flash
+[0m✗ [0mdocker image ls qwc2-ai-assistant-assistant failed
+[91m[1mError: [0mPermission denied: shell
+[0m$ [0mnpm test
+> test
+> npm --prefix frontend run test:remote
+
+
+> QWC2Solothurn@2026.07.16 test:remote
+> node --test dev/*.test.cjs dev/*.test.mjs server/*.test.cjs
+
+TAP version 13
+# (node:79230) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/tmp/qwc-p2-review.QKUr6K/review-2/frontend/js/plugins/aichat/presentation.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/tmp/qwc-p2-review.QKUr6K/review-2/frontend/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: one chat request carries context and the browser executes verified coordinates locally
+ok 1 - one chat request carries context and the browser executes verified coordinates locally
+  ---
+  duration_ms: 14.335375
+  ...
+# Subtest: local reads wait for preceding commands and a failed command preserves other results
+ok 2 - local reads wait for preceding commands and a failed command preserves other results
+  ---
+  duration_ms: 3.534667
+  ...
+# Subtest: a changed theme prevents late command execution
+ok 3 - a changed theme prevents late command execution
+  ---
+  duration_ms: 0.555375
+  ...
+# Subtest: cancelling with a response in flight prevents late QWC execution
+ok 4 - cancelling with a response in flight prevents late QWC execution
+  ---
+  duration_ms: 0.4435
+  ...
+# Subtest: pending dataset views keep their list and address through details and unrelated catalog results
+ok 5 - pending dataset views keep their list and address through details and unrelated catalog results
+  ---
+  duration_ms: 1.052417
+  ...
+# Subtest: an open map intent is retired only after the confirmed command and can be retried by the user
+ok 6 - an open map intent is retired only after the confirmed command and can be retried by the user
+  ---
+  duration_ms: 0.699292
+  ...
+# Subtest: all eight results share the full display budget even when the long result comes last
+ok 7 - all eight results share the full display budget even when the long result comes last
+  ---
+  duration_ms: 0.638625
+  ...
+# Subtest: the displayed turn keeps subjects, failures and choices even after verbose metadata
+ok 8 - the displayed turn keeps subjects, failures and choices even after verbose metadata
+  ---
+  duration_ms: 0.562334
+  ...
+# Subtest: under pressure a short code can fit even if the other attributes of its feature cannot
+ok 9 - under pressure a short code can fit even if the other attributes of its feature cannot
+  ---
+  duration_ms: 0.476458
+  ...
+# Subtest: confirmed layer outcomes describe prior visibility and the actual group count
+ok 10 - confirmed layer outcomes describe prior visibility and the actual group count
+  ---
+  duration_ms: 0.386958
+  ...
+# Subtest: point answers distinguish zero matches, incomplete attributes and invalid data without expanding codes
+ok 11 - point answers distinguish zero matches, incomplete attributes and invalid data without expanding codes
+  ---
+  duration_ms: 0.257958
+  ...
+# Subtest: a Java-shaped reply without P1 context still displays data and executes commands
+ok 12 - a Java-shaped reply without P1 context still displays data and executes commands
+  ---
+  duration_ms: 1.114625
+  ...
+# Subtest: empty lists need explicit completeness to report no matches
+ok 13 - empty lists need explicit completeness to report no matches
+  ---
+  duration_ms: 0.148375
+  ...
+# Subtest: no subsequent execution after theme switch or cancellation during a command
+ok 14 - no subsequent execution after theme switch or cancellation during a command
+  ---
+  duration_ms: 0.72675
+  ...
+# Subtest: remove selection reads details and dispatches only removal for the selected pending intent
+ok 15 - remove selection reads details and dispatches only removal for the selected pending intent
+  ---
+  duration_ms: 0.500458
+  ...
+# Subtest: anonymous overlay preserves unrelated live settings and input
+ok 16 - anonymous overlay preserves unrelated live settings and input
+  ---
+  duration_ms: 2.01625
+  ...
+# Subtest: rewrite live WMTS origin and strip editing metadata
+ok 17 - rewrite live WMTS origin and strip editing metadata
+  ---
+  duration_ms: 0.143334
+  ...
+# Subtest: catalog stays closed when no startup task is configured
+ok 18 - catalog stays closed when no startup task is configured
+  ---
+  duration_ms: 0.152583
+  ...
+# Subtest: catalog startup task is removed without changing input
+ok 19 - catalog startup task is removed without changing input
+  ---
+  duration_ms: 0.133375
+  ...
+# Subtest: unrelated startup tasks and their options are preserved
+ok 20 - unrelated startup tasks and their options are preserved
+  ---
+  duration_ms: 0.095708
+  ...
+# Subtest: allowlist blocks writes and authentication
+ok 21 - allowlist blocks writes and authentication
+  ---
+  duration_ms: 0.47975
+  ...
+# Subtest: live JSON forwards queries, strips credentials, disables caching
+ok 22 - live JSON forwards queries, strips credentials, disables caching
+  ---
+  duration_ms: 33.98625
+  ...
+# Subtest: upstream failure yields 502 without fallback
+ok 23 - upstream failure yields 502 without fallback
+  ---
+  duration_ms: 6.231459
+  ...
+# Subtest: upstream failure yields 502 without fallback
+ok 24 - upstream failure yields 502 without fallback
+  ---
+  duration_ms: 2.926958
+  ...
+# Subtest: upstream failure yields 502 without fallback
+ok 25 - upstream failure yields 502 without fallback
+  ---
+  duration_ms: 2.337791
+  ...
+# Subtest: upstream failure yields 502 without fallback
+ok 26 - upstream failure yields 502 without fallback
+  ---
+  duration_ms: 22.165667
+  ...
+# Subtest: blocked request never contacts production
+ok 27 - blocked request never contacts production
+  ---
+  duration_ms: 1.807875
+  ...
+# Subtest: disabled plugins and their nested menu entries are removed
+ok 28 - disabled plugins and their nested menu entries are removed
+  ---
+  duration_ms: 0.303709
+  ...
+# Subtest: root redirect keeps query and targets local app
+ok 29 - root redirect keeps query and targets local app
+  ---
+  duration_ms: 2.387875
+  ...
+# Subtest: the fixed chat and geo POSTs reach FastAPI as JSON without credentials
+ok 30 - the fixed chat and geo POSTs reach FastAPI as JSON without credentials
+  ---
+  duration_ms: 9.920083
+  ...
+# Subtest: the assistant rejects another origin, method, URL, or media type before any upstream
+ok 31 - the assistant rejects another origin, method, URL, or media type before any upstream
+  ---
+  duration_ms: 6.499875
+  ...
+# Subtest: unavailable Python service has a stable response and no upstream detail
+ok 32 - unavailable Python service has a stable response and no upstream detail
+  ---
+  duration_ms: 1.641875
+  ...
+# Subtest: chat registers once for desktop and mobile and stays closed at startup
+ok 33 - chat registers once for desktop and mobile and stays closed at startup
+  ---
+  duration_ms: 0.158167
+  ...
+# (node:79232) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/tmp/qwc-p2-review.QKUr6K/review-2/frontend/js/plugins/aichat/presentation.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/tmp/qwc-p2-review.QKUr6K/review-2/frontend/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: a direct catalog click reads the selected layer from the fixed endpoint
+ok 34 - a direct catalog click reads the selected layer from the fixed endpoint
+  ---
+  duration_ms: 15.909292
+  ...
+# Subtest: aborted catalog response decoding preserves the cancellation
+ok 35 - aborted catalog response decoding preserves the cancellation
+  ---
+  duration_ms: 0.557458
+  ...
+# Subtest: parent visibility, reactivation and repeated add use current QWC paths
+ok 36 - parent visibility, reactivation and repeated add use current QWC paths
+  ---
+  duration_ms: 0.657333
+  ...
+# Subtest: groups restore only missing leaves, including external WMS, then remove by current path
+ok 37 - groups restore only missing leaves, including external WMS, then remove by current path
+  ---
+  duration_ms: 0.501709
+  ...
+# Subtest: concurrent additions recheck loaded layers and discard obsolete definitions
+ok 38 - concurrent additions recheck loaded layers and discard obsolete definitions
+  ---
+  duration_ms: 0.378208
+  ...
+# Subtest: serves local assets, MIME, HEAD, redirects and real 404s
+ok 39 - serves local assets, MIME, HEAD, redirects and real 404s
+  ---
+  duration_ms: 33.497958
+  ...
+# Subtest: denies traversal, dotfiles, symlinks, malformed paths and writes before upstream
+ok 40 - denies traversal, dotfiles, symlinks, malformed paths and writes before upstream
+  ---
+  duration_ms: 10.019417
+  ...
+# Subtest: shares the live configuration adapter with development mode
+ok 41 - shares the live configuration adapter with development mode
+  ---
+  duration_ms: 15.69625
+  ...
+# Subtest: encoded live config has no local fallback if upstream is down
+ok 42 - encoded live config has no local fallback if upstream is down
+  ---
+  duration_ms: 4.613
+  ...
+# Subtest: readiness depends on real backend health, assets survive backend outage
+ok 43 - readiness depends on real backend health, assets survive backend outage
+  ---
+  duration_ms: 5.900125
+  ...
+# Subtest: backend connection failures produce 503 health and 502 geo without fallback
+ok 44 - backend connection failures produce 503 health and 502 geo without fallback
+  ---
+  duration_ms: 6.213375
+  ...
+# Subtest: production accepts the exact geo POST and bounds chunked bodies
+ok 45 - production accepts the exact geo POST and bounds chunked bodies
+  ---
+  duration_ms: 5.847458
+  ...
+1..45
+# tests 45
+# suites 0
+# pass 45
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 168.851959
+> build · deepseek-flash
+[0m$ [0mdocker run --rm -i --network none -v "$PWD/assistant:/app:ro" -v "$PWD/shared:/shared:ro" qwc2-ai-assistant-assistant python - < assistant/test_chat.py
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.097+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 3, "searches": 1, "timestamp": "2026-12-12T13:05:42.117+00:00", "status": 200, "duration_ms": 18.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.120+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.123+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.125+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.129+00:00", "status": 200, "duration_ms": 2.1}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.131+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.134+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.136+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.139+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.141+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.144+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.146+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.149+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.151+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.155+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.157+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.160+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.162+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.165+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.167+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.170+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.172+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.175+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.177+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.180+00:00", "status": 200, "duration_ms": 1.6}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.184+00:00", "status": 200, "duration_ms": 1.6}
+.{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.186+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.187+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/geo", "error": "invalidLocation", "timestamp": "2026-12-12T13:05:42.189+00:00", "status": 502, "duration_ms": 0.2}
+..{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.200+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.203+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.205+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.207+00:00", "status": 200, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.209+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.212+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.214+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.217+00:00", "status": 200, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.218+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.221+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.223+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.226+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.228+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.230+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.232+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.235+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.237+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.240+00:00", "status": 200, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.242+00:00", "status": 200, "duration_ms": 0.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.244+00:00", "status": 200, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.246+00:00", "status": 200, "duration_ms": 0.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.249+00:00", "status": 200, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.251+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.253+00:00", "status": 200, "duration_ms": 1.3}
+.{"event": "assistant.request", "route": "/api/v1/chat", "error": "invalidConversation", "timestamp": "2026-12-12T13:05:42.255+00:00", "status": 400, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "error": "invalidConversation", "timestamp": "2026-12-12T13:05:42.257+00:00", "status": 400, "duration_ms": 0.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "error": "invalidConversation", "timestamp": "2026-12-12T13:05:42.258+00:00", "status": 400, "duration_ms": 0.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "error": "invalidConversation", "timestamp": "2026-12-12T13:05:42.260+00:00", "status": 400, "duration_ms": 0.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "error": "invalidConversation", "timestamp": "2026-12-12T13:05:42.261+00:00", "status": 400, "duration_ms": 0.2}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.266+00:00", "status": 200, "duration_ms": 3.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.270+00:00", "status": 502, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.274+00:00", "status": 502, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.278+00:00", "status": 502, "duration_ms": 1.5}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.281+00:00", "status": 502, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.286+00:00", "status": 200, "duration_ms": 2.8}
+.{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.305+00:00", "status": 200, "duration_ms": 17.6}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.307+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.309+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.310+00:00", "status": 200, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.312+00:00", "status": 200, "duration_ms": 0.4}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.315+00:00", "status": 200, "duration_ms": 1.7}
+..{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.322+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.325+00:00", "status": 200, "duration_ms": 1.5}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.329+00:00", "status": 200, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.332+00:00", "status": 200, "duration_ms": 2.1}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.335+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.338+00:00", "status": 200, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.342+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.346+00:00", "status": 200, "duration_ms": 2.1}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.349+00:00", "status": 200, "duration_ms": 1.7}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.353+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.357+00:00", "status": 200, "duration_ms": 2.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.360+00:00", "status": 200, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.363+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.366+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 0, "geo_calls": 0, "searches": 0, "error": "invalidSelection", "timestamp": "2026-12-12T13:05:42.368+00:00", "status": 409, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 0, "geo_calls": 0, "searches": 0, "error": "invalidSelection", "timestamp": "2026-12-12T13:05:42.370+00:00", "status": 409, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.373+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.376+00:00", "status": 200, "duration_ms": 1.5}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.380+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.383+00:00", "status": 200, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.386+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.390+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.393+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.396+00:00", "status": 200, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.400+00:00", "status": 200, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.402+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.405+00:00", "status": 200, "duration_ms": 1.6}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.409+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.412+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.415+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 0, "geo_calls": 0, "searches": 0, "error": "invalidSelection", "timestamp": "2026-12-12T13:05:42.418+00:00", "status": 409, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.421+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.424+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.427+00:00", "status": 200, "duration_ms": 1.8}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.430+00:00", "status": 200, "duration_ms": 1.9}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 3, "searches": 1, "timestamp": "2026-12-12T13:05:42.434+00:00", "status": 200, "duration_ms": 1.8}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 2, "searches": 1, "timestamp": "2026-12-12T13:05:42.439+00:00", "status": 200, "duration_ms": 2.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.442+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.445+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.449+00:00", "status": 200, "duration_ms": 1.6}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.452+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.455+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.458+00:00", "status": 200, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.461+00:00", "status": 200, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.464+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.468+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.471+00:00", "status": 200, "duration_ms": 1.4}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.475+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.478+00:00", "status": 200, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.483+00:00", "status": 200, "duration_ms": 2.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.486+00:00", "status": 200, "duration_ms": 1.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.491+00:00", "status": 200, "duration_ms": 2.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 0, "geo_calls": 2, "searches": 0, "timestamp": "2026-12-12T13:05:42.493+00:00", "status": 200, "duration_ms": 0.4}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.496+00:00", "status": 200, "duration_ms": 1.3}
+.{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.498+00:00", "status": 200, "duration_ms": 0.3}
+.{"event": "assistant.request", "route": "/api/v1/geo", "error": "datasetUnavailable", "timestamp": "2026-12-12T13:05:42.500+00:00", "status": 404, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.502+00:00", "status": 200, "duration_ms": 0.4}
+{"event": "assistant.request", "route": "/api/v1/geo", "error": "invalidTool", "timestamp": "2026-12-12T13:05:42.503+00:00", "status": 400, "duration_ms": 0.3}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 0, "geo_calls": 0, "searches": 0, "error": "modelNotConfigured", "timestamp": "2026-12-12T13:05:42.506+00:00", "status": 503, "duration_ms": 0.2}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 3, "searches": 2, "timestamp": "2026-12-12T13:05:42.510+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.514+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.517+00:00", "status": 200, "duration_ms": 1.6}
+.{"event": "assistant.request", "route": "/api/v1/chat", "error": "jsonRequired", "timestamp": "2026-12-12T13:05:42.519+00:00", "status": 415, "duration_ms": 0.1}
+{"event": "assistant.request", "route": "/api/v1/chat", "error": "requestTooLarge", "timestamp": "2026-12-12T13:05:42.520+00:00", "status": 413, "duration_ms": 0.2}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.524+00:00", "status": 502, "duration_ms": 1.8}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.528+00:00", "status": 502, "duration_ms": 1.7}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.532+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.536+00:00", "status": 200, "duration_ms": 2.2}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 3, "geo_calls": 2, "searches": 2, "timestamp": "2026-12-12T13:05:42.541+00:00", "status": 200, "duration_ms": 3.6}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.544+00:00", "status": 502, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.547+00:00", "status": 502, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.550+00:00", "status": 502, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.553+00:00", "status": 502, "duration_ms": 1.3}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "timestamp": "2026-12-12T13:05:42.557+00:00", "status": 200, "duration_ms": 2.0}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.560+00:00", "status": 200, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.563+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.566+00:00", "status": 200, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.569+00:00", "status": 200, "duration_ms": 1.4}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.572+00:00", "status": 200, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.575+00:00", "status": 200, "duration_ms": 1.5}
+.{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.577+00:00", "status": 200, "duration_ms": 0.6}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.579+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.581+00:00", "status": 200, "duration_ms": 0.6}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.583+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.585+00:00", "status": 200, "duration_ms": 0.5}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.588+00:00", "status": 200, "duration_ms": 2.0}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.591+00:00", "status": 200, "duration_ms": 1.5}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.596+00:00", "status": 200, "duration_ms": 2.0}
+.{"event": "assistant.request", "route": "/api/v1/geo", "timestamp": "2026-12-12T13:05:42.598+00:00", "status": 200, "duration_ms": 0.5}
+{"event": "assistant.request", "route": "/api/v1/geo", "error": "invalidTool", "timestamp": "2026-12-12T13:05:42.600+00:00", "status": 400, "duration_ms": 0.3}
+{"event": "assistant.request", "route": "/api/v1/geo", "error": "invalidTool", "timestamp": "2026-12-12T13:05:42.601+00:00", "status": 400, "duration_ms": 0.2}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.605+00:00", "status": 502, "duration_ms": 1.5}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.608+00:00", "status": 502, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.612+00:00", "status": 502, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.615+00:00", "status": 502, "duration_ms": 1.4}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "invalidModelResponse", "timestamp": "2026-12-12T13:05:42.618+00:00", "status": 502, "duration_ms": 1.4}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.622+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.625+00:00", "status": 200, "duration_ms": 1.6}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.629+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.633+00:00", "status": 200, "duration_ms": 2.7}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.637+00:00", "status": 200, "duration_ms": 2.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.641+00:00", "status": 200, "duration_ms": 2.3}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 2, "geo_calls": 2, "searches": 2, "timestamp": "2026-12-12T13:05:42.645+00:00", "status": 200, "duration_ms": 2.2}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.648+00:00", "status": 200, "duration_ms": 1.5}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 0, "timestamp": "2026-12-12T13:05:42.652+00:00", "status": 200, "duration_ms": 1.7}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 3, "searches": 3, "timestamp": "2026-12-12T13:05:42.655+00:00", "status": 200, "duration_ms": 1.6}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerTimeout", "timestamp": "2026-12-12T13:05:42.658+00:00", "status": 504, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerUnavailable", "timestamp": "2026-12-12T13:05:42.661+00:00", "status": 502, "duration_ms": 1.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerAuthentication", "timestamp": "2026-12-12T13:05:42.664+00:00", "status": 502, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerRateLimit", "timestamp": "2026-12-12T13:05:42.666+00:00", "status": 429, "duration_ms": 1.3}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerUnavailable", "timestamp": "2026-12-12T13:05:42.669+00:00", "status": 502, "duration_ms": 1.4}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 0, "searches": 0, "error": "providerToolSupport", "timestamp": "2026-12-12T13:05:42.674+00:00", "status": 502, "duration_ms": 2.2}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.678+00:00", "status": 200, "duration_ms": 1.9}
+.{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.682+00:00", "status": 200, "duration_ms": 1.9}
+{"event": "assistant.request", "route": "/api/v1/chat", "model_calls": 1, "geo_calls": 1, "searches": 1, "timestamp": "2026-12-12T13:05:42.685+00:00", "status": 200, "duration_ms": 1.9}
+.
+----------------------------------------------------------------------
+Ran 47 tests in 0.601s
+
+OK
+> build · deepseek-flash
+[0m→ [0mRead assistant/test_chat.py [90m[limit=130, offset=80][0m
+> build · deepseek-flash
+[0m✗ [0mls frontend/node_modules/qwc2 2>/dev/null | head; test -d frontend/node_modules && echo yes || echo no failed
+[91m[1mError: [0mPermission denied: shell
+[0m✱ [0mGrep "SET_THEME|switching|THEME_LAYERS" [90min frontend · 1 match[0m
+> build · deepseek-flash
+[0m✱ [0mGlob "node_modules/qwc2/**/theme*" [90min frontend · 0 matches[0m
+[0m✱ [0mGlob "node_modules/qwc2/reducers/theme.js" [90min frontend · 0 matches[0m
+> build · deepseek-flash
+[0m→ [0mRead frontend 
+> build · deepseek-flash
+[0m$ [0mls frontend/node_modules/qwc2/reducers
+ls: frontend/node_modules/qwc2/reducers: No such file or directory
+> build · deepseek-flash
+[0m→ [0mRead frontend/package.json 
+[0m→ [0mRead frontend/webpack.config.js [90m[limit=120][0m
+> build · deepseek-flash
+[0m✗ [0mls frontend/node_modules/qwc2-lts/reducers | head -50 failed
+[91m[1mError: [0mPermission denied: shell
+[0m✱ [0mGrep "switching|current|SET_THEME" [90min frontend/node_modules/qwc2-lts/reducers/theme.js · 6 matches[0m
+> build · deepseek-flash
+[0m→ [0mRead frontend/node_modules/qwc2-lts/reducers/theme.js [90m[limit=80][0m
+[0m✱ [0mGrep "SWITCHING_THEME|SET_THEME_LAYERS_LIST" [90min frontend/node_modules/qwc2-lts · 9 matches[0m
+> build · deepseek-flash
+[0m→ [0mRead frontend/node_modules/qwc2-lts/actions/theme.js [90m[offset=130, limit=110][0m
+> build · deepseek-flash
+[0m→ [0mRead docs 
+[0m$ [0mgit diff 68a877acce8d64ed094afd152355cefbb711f9da 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94 -- README.md
+diff --git a/README.md b/README.md
+index 0477d3d..c2c6aa2 100644
+--- a/README.md
++++ b/README.md
+@@ -26,6 +26,8 @@ Beim Klick auf **Details**, **Anzeigen** oder **Entfernen** für einen Kartentre
+ der Browser die Layer-Metadaten über `/assistant-api/v1/geo`. QWC2 lädt
+ Kartenbilder, Layerdefinitionen, Legenden und Objektinformationen über seine
+ gewohnten Dienste.
++**Auswählen** bei einer offenen Fachabfrage sendet die Kandidatenreferenz einmal
++an den Chat-Endpunkt. FastAPI setzt die Abfrage mit den gespeicherten Angaben fort.
+ 
+ ### Beispiel «Gehe nach Solothurn zur Langendorfstrasse 19b»
+ 
+@@ -108,7 +110,7 @@ Beispiele für Anfragen:
+ - «Gehe zu Klosterplatz 1 in Solothurn.»
+ - «Gehe zum Grundstück 123 in Bellach.»
+ - «Lade den Layer mit den Altlasten und gehe zu Grundstück 2084 in Solothurn.»
+-- «Welche Werte liefert der Datensatz ch.so.afu.gewaesserschutz.bereiche am Klosterplatz 1 in Solothurn?»
++- «Liegt Klosterplatz 1 in Solothurn in einem Gewässerschutzbereich?»
+ - «Mehr Informationen zu Nummer 2.»
+ - «Zeige Nummer 2 auf der Karte.»
+ - «Entferne den Layer Gemeindegrenzen.»
+@@ -118,16 +120,24 @@ Beispiele für Anfragen:
+ einen Layer ein oder zoomt auf einen Objekttreffer. Bei einer Rückfrage zum
+ Entfernen steht am Kandidaten **Entfernen**. Die Bestätigung bezieht sich
+ auf den Ebenenbaum. Sie sagt nichts über den Erfolg einzelner WMS-Bilder aus.
+-Nummern im Chat beziehen sich auf die letzte Layerliste.
++Bei offenen Fachabfragen bezieht sich eine Nummer auf die zum Auftrag
++gehörende Trefferliste. Sind mehrere Listen offen, nenne auch den Auftrag
++oder klicke beim passenden Treffer auf **Auswählen**. Andere nummerierte
++Layerbefehle verwenden die letzte allgemeine Liste oder die Liste des
++ausdrücklich fortgesetzten Layerauftrags.
+ Die Objektsuche verwendet die Volltextfilter
+ des aktuellen Kartenthemas ohne `foreground`. Nach einem Navigationsbefehl
+ zoomt QWC2 bei vollständig ausgewertetem, eindeutigem Treffer auf ca. 1:1000
+ für Adressen oder auf den ganzen Suchausschnitt für Grundstücke. Bei mehreren
+ Treffern oder einer gekürzten Liste kannst du einen Eintrag direkt auswählen
+ oder den Befehl mit Ort, Objektart oder Grundbuchkreis präzisieren.
+-Die Antwort auf eine Rückfrage setzt den offenen Auftrag mit einer frischen
+-Suche fort. Kartenstand und sichtbare Layer liest QWC2 zum Zeitpunkt, an dem
+-es den entsprechenden Lesebefehl ausführt.
++In FastAPI bleiben Thema, Ort und angebotene Kandidaten einer offenen
++Fachabfrage über Zwischenfragen hinweg erhalten. Antworte mit dem angebotenen
++Titel, einer eindeutigen Nummer oder ergänze den fehlenden Ort. **Details**
++zeigt die Metadaten des Kandidaten. **Auswählen** startet die Fachabfrage
++ohne Modellaufruf und ohne Kartenänderung. **Verlauf löschen** und der Wechsel
++des Kartenthemas verwerfen die offenen Aufträge.
++Kartenstand und sichtbare Layer liest QWC2 beim Ausführen des Lesebefehls.
+ 
+ Eine eindeutige Adressnavigation benötigt einen Modellaufruf. Bei mehreren
+ Kartentreffern kann das Backend das Modell zusätzlich um deren Reihung bitten.
+@@ -172,7 +182,9 @@ docker compose exec -T assistant env -u INFOMANIAK_API_TOKEN -u INFOMANIAK_PRODU
+ 5. Öffne den KI-Assistenten erneut und sende «Entferne Nummer 2», wobei
+    du die Nummer des angezeigten Treffers verwendest. Der Chat bestätigt
+    die Entfernung und der Layer verschwindet aus Karte und Ebenenbaum.
+-6. Frage «Welche Werte liefert der Datensatz ch.so.afu.gewaesserschutz.bereiche am Klosterplatz 1 in Solothurn?».
++6. Frage «Liegt Klosterplatz 1 in Solothurn in einem Gewässerschutzbereich?».
++   Antworte bei der Rückfrage mit «Gewässerschutzbereiche (Gewässerschutz)»
++   oder klicke beim entsprechenden Kandidaten auf **Auswählen**.
+    Prüfe Datensatz, Adresse, LV95-Punkt und den aktuellen Wert aus dem Data Service.
+ 
+ ## Debugging im Standardbetrieb
+@@ -223,8 +235,10 @@ Zielauswahl und Ergebnisqualität gelten für FastAPI. Der gemeinsame Client
+ verarbeitet weiterhin Antworten des experimentellen Java-Backends. Dessen
+ Adressauflösung, Layerauswahl und Ergebnisfelder können abweichen.
+ Ausblenden und Entfernen verwenden weiterhin denselben Entfernen-Auftrag.
+-Eine allgemeine Verwaltung offener Aufträge über Zwischenfragen hinweg
+-und Bezüge auf neue Ergebnisse derselben Nachricht fehlen.
++FastAPI hält bis zu acht offene Aufträge innerhalb des laufenden Chats.
++Die Fortsetzung bezieht sich auf offene Aufträge. Allgemeine Bezüge wie
++«dort» auf erledigte Aufträge und Abhängigkeiten zwischen neuen Aufträgen
++derselben Nachricht sind ausserhalb dieses Ablaufs.
+ 
+ Die App liest öffentliche Kartenkonfigurationen, Kartenbilder und WMTS,
+ Suchtreffer, Layerdefinitionen, Objektinformationen, Legenden und Daten.
+> build · deepseek-flash
+[0m→ [0mRead docs/review.md 
+> build · deepseek-flash
+[0m→ [0mRead docs/reviews 
+[0m$ [0mgit diff d648f86f59cdd0527230fdeb7794d77b1c1cd2b4 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94 --stat; git show --stat --oneline 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94
+assistant/app.py                     |  3 ++-
+ assistant/intents.py                 | 11 +++++++---
+ assistant/test_chat.py               | 39 ++++++++++++++++++++++++++++--------
+ frontend/js/plugins/AIChatPlugin.jsx | 35 +++++++++++++++++++-------------
+ 4 files changed, 62 insertions(+), 26 deletions(-)
+6f6232c Keep dataset and theme scope through pending clarifications
+ assistant/app.py                     |  3 ++-
+ assistant/intents.py                 | 11 +++++++---
+ assistant/test_chat.py               | 39 ++++++++++++++++++++++++++++--------
+ frontend/js/plugins/AIChatPlugin.jsx | 35 +++++++++++++++++++-------------
+ 4 files changed, 62 insertions(+), 26 deletions(-)
+> build · deepseek-flash
+[0m→ [0mRead P2.diff [90m[limit=420][0m
+> build · deepseek-flash
+[0m→ [0mRead P2.diff [90m[limit=380, offset=421][0m
+> build · deepseek-flash
+[0m→ [0mRead P2.diff [90m[limit=400, offset=800][0m
+> build · deepseek-flash
+[0m→ [0mRead P2.diff [90m[limit=410, offset=1200][0m
+> build · deepseek-flash
+[0m→ [0mRead frontend/js/plugins/aichat/tools.mjs 
+> build · deepseek-flash
+[0m✱ [0mGrep "theme" [90min frontend/dev/conversation.test.mjs · 13 matches[0m
+> build · deepseek-flash
+[0m$ [0mgit status --porcelain=v1
+(no output)
+[0m$ [0mgit diff --check 68a877acce8d64ed094afd152355cefbb711f9da 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94
+(no output)
+> build · deepseek-flash
+[0m→ [0mRead frontend/js/plugins/aichat/layers.mjs [90m[limit=70][0m
+[0m→ [0mRead frontend/js/plugins/aichat/qwc.js [90m[limit=120, offset=40][0m
+> build · deepseek-flash
+[0m✱ [0mGrep "setThemeLayersList|SET_THEME_LAYERS_LIST" [90min frontend/node_modules/qwc2-lts · 13 matches[0m
+> build · deepseek-flash
+[0m→ [0mRead frontend/node_modules/qwc2-lts/actions/theme.js [90m[limit=36, offset=40][0m
+[0m→ [0mRead frontend/node_modules/qwc2-lts/components/ThemeList.js [90m[limit=40, offset=290][0m
+> build · deepseek-flash
+[0m✱ [0mGrep "SEARCH_TEXT|MESSAGE_LENGTH|MAX_INTENTS|MAX_LAYER_RESULTS" [90min assistant/schemas.py · 8 matches[0m
+[0m✱ [0mGrep "." [90min shared/limits.json · 6 matches[0m
+> build · deepseek-flash
+[0m✗ [0mgit diff 68a877acce8d64ed094afd152355cefbb711f9da 6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94 | shasum -a 256; shasum -a 256 P2.diff failed
+[91m[1mError: [0mPermission denied: shell
+> build · deepseek-flash
+[0m$ [0mgit rev-parse --abbrev-ref HEAD
+feat/p2-dialogfortsetzung
+[0m$ [0mopencode --version
+opencode v2.0.28
+> build · deepseek-flash
+[0m✱ [0mGrep "type: SET_CURRENT_THEME" [90min frontend/node_modules/qwc2-lts · 1 match[0m
+> build · deepseek-flash
+[0m✱ [0mGrep "theme" [90min frontend/js/plugins/AIChatPlugin.jsx · 25 matches[0m
+> build · deepseek-flash
+[0m✱ [0mGrep "title_limit|title\[:|geo_text\(.*120|candidate.*title|layers.append" [90min assistant/app.py · 6 matches[0m
+> build · deepseek-flash
+## Urteil
+
+**PASS** für den funktionalen P2-Commit `6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94` gegen Basis `68a877acce8d64ed094afd152355cefbb711f9da` und Delta-Basis `d648f86f59cdd0527230fdeb7794d77b1c1cd2b4`.
+
+Keine blockierenden funktionalen Befunde im korrigierten Delta. Zwei nicht blockierende Restpunkte und eine Abgabeauflage sind unten aufgeführt.
+
+## Verifikation der Arbeitskopie
+
+- Verzeichnis: `/private/tmp/qwc-p2-review.QKUr6K/review-2`, Repo-Root bestätigt.
+- Branch: `feat/p2-dialogfortsetzung`
+- HEAD: `6f6232c675fdb3c6f0cad6f0b76bdd43850b3b94`
+- Basis: `68a877acce8d64ed094afd152355cefbb711f9da`
+- Delta-Basis: `d648f86f59cdd0527230fdeb7794d77b1c1cd2b4`
+- Arbeitsbaum vor und nach den Prüfungen sauber.
+- P2-Diff: 12 Dateien, `P2.diff` mit 1602 Zeilen gelesen. Delta seit `d648f86`: 4 Dateien (`assistant/app.py`, `assistant/intents.py`, `assistant/test_chat.py`, `frontend/js/plugins/AIChatPlugin.jsx`).
+- Reviewumgebung: OpenCode `v2.0.28`, Provider `deepseek`, Modell `deepseek-flash` über die direkte DeepSeek-API. Es wurden keine Produktdateien verändert.
+
+## Geprüfte korrigierte Befunde
+
+### 1. Nummer bei bereits gewähltem Dataset und unklarem Ort
+
+Der Delta-Pfad ist korrekt:
+
+- `assistant/intents.py:209`: `by_number` ist deaktiviert, sobald die Antwort `address`, `easting` oder `northing` enthält. Damit wird «Die erste, ‹Adresse›» als Ortsergänzung und nicht als neue Datensatzwahl behandelt.
+- `assistant/intents.py:231-234`: Bei einem einzelnen offenen Punkt-Auftrag ohne Kandidatenliste führt «die erste» zu einer gezielten Adressrückfrage statt zu einer ungültigen Dataset-Auswahl.
+- `assistant/app.py:861-864`: Sobald ein Dataset feststeht, werden `candidates` und `list_id` aus dem offenen Auftrag entfernt. Die alte Dataset-Liste ist damit ungültig.
+- `assistant/app.py:929-938`: Eine veraltete `list_id`/`candidate_id`-Kombination endet mit `409 invalidSelection` und ohne Geo- oder Kartenaufruf.
+
+Durch die Tests bestätigt:
+
+- `test_feature_point_and_dataset_can_be_completed_in_either_order`
+  - Nach der Auswahl: `candidates == []`, keine `list_id`.
+  - «die erste»: Pending unverändert, kein Geo-Aufruf.
+  - Veraltete Auswahl: `invalidSelection`.
+  - «Die erste, ‹Adresse›»: nur der Punkt wird ergänzt, das gewählte Dataset bleibt erhalten.
+- `test_feature_retry_preserves_selection_and_does_not_repeat_successful_sibling`
+  - Retry mit «nochmals» und ausdrückliche Dataset-Korrektur funktionieren; der erfolgreiche Geschwisterauftrag wird nicht wiederholt.
+
+### 2. Gültigkeit alter Listen
+
+- Kandidaten und `list_id` bleiben an den jeweiligen Pending-Auftrag gebunden (`assistant/app.py:65-72`, `821-876`).
+- Der Auswahlpfad prüft `list_id` **und** `candidate_id` gegen den konkreten Auftrag (`assistant/app.py:932-938`).
+- Nach einem festen Dataset wird die alte Liste entfernt; nach einer anderen, unabhängigen Suche bleibt die offene Liste über `pending` und `pendingLayerLists` erreichbar (`frontend/js/plugins/aichat/presentation.js:131-142`).
+- Die Node-Tests `pending dataset views keep their list and address through details and unrelated catalog results` und `an open map intent is retired only after the confirmed command...` bestehen.
+
+### 3. P1-Objektpräzisierung
+
+Die Korrektur in `assistant/intents.py:302-306` funktioniert:
+
+- Wiederholt die Modellantwort den alten Suchbegriff, aber das Target enthält die neue belegte Ortsangabe, wird die neue Angabe ergänzt.
+- Der Test `test_independent_layer_succeeds_and_ambiguous_parcel_can_resume` prüft genau den Fall mit `"123 Messen"` plus `"Brunnenthal"` und erwartet die Suchanfrage `"123 Messen Brunnenthal"`. Dieser Test besteht.
+- Die bestehende P1-Objekt- und Legacy-Verarbeitung bleibt nach den Node-Tests funktionsfähig, einschließlich der Java-förmigen Antwort ohne P2-Felder.
+
+### 4. QWC-Themensignale
+
+- `frontend/js/plugins/AIChatPlugin.jsx:47-67` reagiert nur auf eine neue `theme.current`-Instanz oder den Beginn eines Wechsels (`switching` false → true).
+- `SET_THEME_LAYERS_LIST` ändert nach dem QWC2-Reducer nur `theme.themelist`, nicht `theme.current`; Pending bleibt damit erhalten.
+- Ein tatsächlicher Themenwechsel (`SWITCHING_THEME true`, danach neue `current`-Instanz) verwirft Pending und Auswahlen; späte Antworten werden über Abort und `checkTheme` verworfen.
+- Die Prüfungen aus `Pruefungen.txt` zu `SET_THEME_LAYERS_LIST`, tatsächlichem Wechsel, Abbrechen, Sidebar schliessen und verzögerten Zoomantworten decken das Verhalten im gebauten Client ab. Ich habe diese Browserabläufe nicht erneut ausgeführt, sondern nur den Code und die Offline-Tests geprüft.
+
+## Ausgeführte Prüfungen
+
+- `npm test`: **45/45 Node-Tests bestanden**.
+- `docker run --rm -i --network none ... python - < assistant/test_chat.py`: **47/47 Python-Tests bestanden**.
+- `git diff --check 68a877a 6f6232c`: sauber.
+- Arbeitsbaum nach den Tests: sauber.
+- Keine Änderungen an Produktdateien, keine Unteragenten, keine externen Live-Zugriffe.
+
+Nicht erneut ausgeführt: ESLint, Produktionsbuild, echter Infomaniak-/QWC2-/Chromium-Lauf. Die entsprechenden Nachweise aus `Pruefungen.txt` wurden nur als übernommene Browser-/Live-Berichte gewertet, nicht als eigene Messung.
+
+## Nicht blockierende Befunde
+
+### Niedrig – laufendes Kartenkommando kann bei `SET_THEME_LAYERS_LIST` fälschlich als Themenwechsel gelten
+
+`frontend/js/plugins/aichat/layers.mjs:31-36` vergleicht weiterhin die **gesamte** Theme-Slice-Identität:
+
+```js
+if (store.getState().theme !== themeState) throw new Error('themeChanged');
+```
+
+Der Executor wird in `AIChatPlugin.jsx:111` bereits vor der Chatantwort erzeugt. Wird während einer laufenden Anfrage die Themen-Layerliste geöffnet (`SET_THEME_LAYERS_LIST`), ändert sich die Theme-Slice, aber nicht `current` und nicht `switching`. Ein danach ausgeführtes `add_layer`/`remove_layer` kann dadurch mit `themeChanged` abbrechen, obwohl kein Kartenwechsel stattfand.
+
+- Auswirkung: falsche Fehlermeldung, offener Auftrag bleibt erhalten und ist erneut ausführbar; keine falsche Kartenaktion.
+- Abgrenzung: Das ist ein unveränderter QWC2-naher Pfad ausserhalb des korrigierten Pending-Deltas. Die P2-Korrektur in `AIChatPlugin.jsx` selbst ist konsistent. Die Browserprüfung aus `Pruefungen.txt` testet die Pending-Erhaltung, nicht ein gleichzeitig laufendes Kartenkommando.
+
+### Niedrig – geänderter `args.query` kann ein bereits festes Dataset verwerfen
+
+`assistant/app.py:806-809` entfernt bei jeder Änderung von `args.query` das gespeicherte `dataset_id`. Wiederholt oder variiert eine Modellantwort das bereits bekannte Thema, während der Benutzer nur den Ort ergänzt, kann dadurch die Dataset-Auswahl verloren gehen und die Dataset-Rückfrage erneut erscheinen.
+
+- Der Systemprompt verlangt für die Ortsergänzung ausdrücklich nur `args.address`; die kontrollierten P2-Tests halten diese Vorgabe ein.
+- Der Fall ist daher ein Robustheitsrisiko gegenüber abweichenden Modellantworten, kein belegter Fehler im vorgesehenen kontrollierten Ablauf.
+
+### Abgabeauflage – P2-Dokumentation und Reviewausgabe fehlen in diesem Commit
+
+Der funktionale Commit enthält die README-Anpassung, aber noch nicht:
+
+- `docs/p2-dialogfortsetzung.md`,
+- den P2-Eintrag in `docs/review.md`,
+- die P2-Originalausgabe unter `docs/reviews/`.
+
+Das ist kein funktionaler Fehler des geprüften Commits, aber vor der im Auftrag verlangten Gesamtabgabe nachzuholen. Ein separater Dokumentationscommit ist dafür ausreichend und als solcher auszuweisen.
+
+## Übernahmeempfehlung
+
+**Ja für den funktionalen Stand `6f6232c`.** Die korrigierten Befunde zu Nummer/Adresse, alten Listen, P1-Objektpräzisierung und Pending-Erhaltung bei Themenlisten-Aktualisierungen sind im Code und durch 45 Node- sowie 47 Python-Tests bestätigt. Vor der endgültigen P2-Abgabe sind die P2-Dokumentation und die Reviewausgabe zu ergänzen; die beiden niedrigen Restpunkte können als separater, klar abgegrenzter Nachtrag behandelt werden.

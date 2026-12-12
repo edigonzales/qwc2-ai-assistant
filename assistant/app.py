@@ -18,7 +18,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import ClientDisconnect
 
 from diagnostics import browser_debug, elapsed_ms, observe_request, preview, report_http_error
-from intents import DECLARE_INTENTS, GOALS, classification_messages, object_words, read_intents
+from intents import (
+    DECLARE_INTENTS, GOALS, LAYER_GOALS, address_fields, classification_messages, object_words, read_intents, valid_intent_args,
+)
 from schemas import (
     CATALOG_ID, EASTING, GEO_SCHEMAS, HISTORY_TURNS, LAYER_IDS, LAYERS_PER_SEARCH, MAX_INTENTS, MAX_LAYER_RESULTS,
     MAX_MODEL_CALLS, MAX_OBJECT_RESULTS, MAX_SEARCHES, MESSAGE_LENGTH, NORTHING, REPLY_LENGTH, REQUEST_BYTES,
@@ -58,14 +60,30 @@ class Reference(Payload):
     title: str = Field(min_length=1, max_length=120)
 
 
+STATE_ID = r"^[0-9a-f]{32}$"
+DATASET_CHOICE_QUESTION = "Welchen Datensatz meinst du? Nenne den Titel oder die Nummer oder klicke auf Auswählen."
+
+
 class PendingIntent(Payload):
+    id: str | None = Field(default=None, pattern=STATE_ID)
     goal: str
     target: str = Field(min_length=1, max_length=300)
+    args: dict = Field(default_factory=dict)
+    waiting_for: Literal["dataset", "point", "clarification", "map", "retry"] | None = None
+    list_id: str | None = Field(default=None, pattern=STATE_ID)
+    candidates: list[Reference] = Field(default_factory=list, max_length=MAX_LAYER_RESULTS)
+    # Older clients can still send their bounded search term.
     query: str | None = Field(default=None, min_length=1, max_length=SEARCH_TEXT["maxLength"])
 
 
+class DatasetSelection(Payload):
+    list_id: str = Field(pattern=STATE_ID)
+    candidate_id: str = Field(min_length=1, max_length=CATALOG_ID["maxLength"])
+
+
 class Chat(Payload):
-    message: str = Field(min_length=1, max_length=MESSAGE_LENGTH)
+    message: str | None = Field(default=None, min_length=1, max_length=MESSAGE_LENGTH)
+    selection: DatasetSelection | None = None
     theme_id: str | None = Field(default=None, min_length=1, max_length=200)
     history: list[Turn] = Field(default_factory=list, max_length=HISTORY_TURNS)
     last_results: list[Reference] = Field(default_factory=list, max_length=MAX_LAYER_RESULTS)
@@ -112,6 +130,8 @@ class IntentResult(TypedDict):
     data: NotRequired[dict]
     command: NotRequired[PointCommand | ExtentCommand | LayerCommand | MapReadCommand]
     clarification: NotRequired[dict]
+    pending_id: NotRequired[str]
+    waiting_for: NotRequired[str]
     error: NotRequired[str]
 
 
@@ -135,7 +155,6 @@ def health():
 geo_origin = "https://geo.so.ch"
 search_path = "/api/search/v2/fts/"
 address_layer = "ch.so.agi.av.gebaeudeadressen.gebaeudeeingaenge"
-address_parts = re.compile(r"(.+?)\s+(\d+[a-z]?)(?:\s+(?:in\s+)?(?:(\d{4})(?:\s+|$))?(.*))?", re.IGNORECASE)
 links = re.compile(r"(?:https?://|attachment://|www\.)\S+", re.IGNORECASE)
 
 
@@ -394,12 +413,6 @@ async def get_layer_details(id):
     return details
 
 
-def address_fields(text):
-    text = " ".join(text.casefold().replace(",", " ").split())
-    match = address_parts.fullmatch(text)
-    return match.groups(default="") if match else None
-
-
 async def resolve_location(address):
     if not address_fields(address):
         return {"status": "ambiguous", "candidates": [], "partial": False}
@@ -611,17 +624,15 @@ async def rank_layers(request, goal, query, layers):
         raise HTTPException(502, "invalidModelResponse") from exc
 
 
-def clarify(result, intent, message, *, query=None):
-    pending = {"goal": intent["goal"], "target": intent["target"], "source_intent": result["intent"]}
-    if query is not None:
-        pending["query"] = query
-    result["clarification"] = {"message": message, "pending": pending}
+def clarify(result, message, waiting_for="clarification"):
+    result["clarification"] = {"message": message}
+    result["waiting_for"] = waiting_for
 
 
 async def object_result(request, payload, result, intent):
     args = intent["args"]
     if not (query := args.get("query")):
-        clarify(result, intent, "Nach welchem Ort oder Objekt soll ich suchen?")
+        clarify(result, "Nach welchem Ort oder Objekt soll ich suchen?")
         return
     data = await chat_lookup(request, "search_objects", query=query, filters=args.get("filters"),
                              theme_id=payload.theme_id)
@@ -634,7 +645,7 @@ async def object_result(request, payload, result, intent):
         labels = ", ".join(candidate["label"] for candidate in data["candidates"][:3])
         message = (f"Wähle einen Treffer oder präzisiere das Ziel. Gefunden habe ich unter anderem {labels}."
                    if labels else "Ich finde keinen eindeutigen Treffer. Kannst du das Ziel präzisieren?")
-        clarify(result, intent, message, query=query)
+        clarify(result, message)
         return
     bbox = match["bbox"]
     if bbox[:2] == bbox[2:]:
@@ -664,7 +675,7 @@ async def layer_candidates(request, result, intent):
             # The overall turn deadline can expire before the provider timeout.
             result["data"] = {"type": "layer_results", **data, "ranking_error": "chatTimeout"}
             if not search:
-                clarify(result, intent, "Bitte präzisiere die Auswahl.")
+                clarify(result, "Bitte präzisiere die Auswahl.", "dataset" if goal == "query_features" else "clarification")
             raise
         else:
             if search:
@@ -688,28 +699,35 @@ async def layer_candidates(request, result, intent):
     result["data"] = {"type": "layer_results", **data}
     if not search:
         if goal == "query_features":
-            message = "Bitte nenne die Datensatz-ID und den gewünschten Punkt."
+            message = (DATASET_CHOICE_QUESTION
+                       if layers else "Kannst du den Namen des gewünschten Datensatzes präzisieren?")
         elif layers:
             message = "Welchen Kartenlayer meinst du?"
         else:
             message = "Kannst du den Layernamen präzisieren?"
-        clarify(result, intent, message)
+        clarify(result, message, "dataset" if goal == "query_features" else "clarification")
     return None
 
 
 async def layer_result(request, payload, result, intent):
     goal, args = intent["goal"], intent["args"]
-    if number := intent.get("layer_result_number"):
-        layer_id = payload.last_results[number - 1].id
-    else:
-        layer_id = args.get("dataset_id") if goal == "query_features" else args.get("id")
+    key = "dataset_id" if goal == "query_features" else "id"
+    layer_id = args.get(key)
     if not layer_id:
+        if intent.get("reuse_candidates"):
+            clarify(result, DATASET_CHOICE_QUESTION, "dataset")
+            return
         if not args.get("query"):
-            clarify(result, intent, "Welchen Kartenlayer meinst du?")
+            if goal == "query_features":
+                clarify(result, "Welchen Datensatz oder welches Thema meinst du?", "dataset")
+            else:
+                clarify(result, "Welchen Kartenlayer meinst du?")
             return
         layer_id = await layer_candidates(request, result, intent)
         if not layer_id:
             return
+        if goal != "present_layer_results":
+            args[key] = layer_id
 
     if goal == "query_features":
         result["dataset_id"] = layer_id
@@ -723,13 +741,15 @@ async def layer_result(request, payload, result, intent):
                     message = f"Kein Treffer für «{address}». Kannst du die Adresse prüfen?"
                 elif location["partial"]:
                     message = "Adresssuche unvollständig. " + message
-                clarify(result, intent, message)
+                if saved := intent.get("address_completion"):
+                    args["address"] = saved
+                clarify(result, message, "point")
                 return
             point = location["candidates"][0]
         elif "easting" in args and "northing" in args:
             point = {"easting": args["easting"], "northing": args["northing"]}
         else:
-            clarify(result, intent, "Für welche Adresse oder welche LV95-Koordinaten soll ich die Daten abfragen?")
+            clarify(result, "Für welche Adresse oder welche LV95-Koordinaten soll ich die Daten abfragen?", "point")
             return
         result["point"] = point
         data = await chat_lookup(request, "query_features", dataset_id=layer_id,
@@ -751,6 +771,12 @@ async def run_intent(request, payload, index, intent, deadline):
         result["target"] = intent["target"]
     if "query" in args:
         result["query"] = args["query"]
+    if question := intent.get("question"):
+        result["clarification"] = {"message": question}
+        return result
+    if intent.get("clarify_dataset"):
+        clarify(result, "Welchen Datensatz soll ich am angegebenen Punkt abfragen?", "dataset")
+        return result
     try:
         async with asyncio.timeout_at(deadline):
             if goal in {"get_map_state", "get_visible_layers"}:
@@ -762,7 +788,7 @@ async def run_intent(request, payload, index, intent, deadline):
                     if "scale" in args:
                         result["command"]["target_scale"] = args["scale"]
                 else:
-                    clarify(result, intent, "Welche LV95-Koordinaten soll ich auf der Karte zentrieren?")
+                    clarify(result, "Welche LV95-Koordinaten soll ich auf der Karte zentrieren?")
             elif goal in {"search_objects", "zoom_to_result"}:
                 await object_result(request, payload, result, intent)
             else:
@@ -772,6 +798,85 @@ async def run_intent(request, payload, index, intent, deadline):
     except HTTPException as exc:
         result["error"] = exc.detail
     return result
+
+
+def continued_args(prior, intent):
+    new = intent["args"]
+    args = {**prior.args, **new}
+    if intent.get("clarify_dataset"):
+        args.pop("query", None)
+        args.pop("dataset_id", None)
+    if "query" in new and new["query"] != prior.args.get("query"):
+        for key in ("dataset_id", "id"):
+            if key not in new:
+                args.pop(key, None)
+    if "address" in new:
+        args.pop("easting", None)
+        args.pop("northing", None)
+    elif "easting" in new or "northing" in new:
+        args.pop("address", None)
+        if {"easting", "northing"} <= prior.args.keys():
+            for key in {"easting", "northing"} - new.keys():
+                args.pop(key, None)
+    return args
+
+
+def update_pending(payload, intents, results):
+    # Existing slots keep their identity and position. A command keeps its slot until QWC2 confirms it.
+    pending = [item.model_dump(exclude_none=True) for item in payload.pending]
+    for item in pending:
+        item.pop("query", None)
+        item["id"] = item.get("id") or uuid4().hex
+    for intent, result in zip(intents, results):
+        waiting_for = result.pop("waiting_for", None)
+        if "question" in intent:
+            continue
+        index = intent.get("resume", 0) - 1
+        if index >= 0:
+            if "error" in result:
+                waiting_for = "retry"
+            elif "command" in result:
+                waiting_for = "map"
+            elif not waiting_for:
+                result["pending_id"] = pending[index]["id"]
+                pending[index] = None
+        if not waiting_for:
+            continue
+        item = pending[index] if index >= 0 else {"id": uuid4().hex, "goal": intent["goal"], "target": intent["target"]}
+        old_args = item.get("args", {})
+        dataset = intent["args"].get("dataset_id")
+        if (old_args.get("query") != intent["args"].get("query")
+                or (dataset and dataset != old_args.get("dataset_id")
+                    and all(row["id"] != dataset for row in item.get("candidates", ())))):
+            item.pop("candidates", None)
+            item.pop("list_id", None)
+        item.update(args=intent["args"], waiting_for=waiting_for)
+        data = result.get("data", {})
+        if data.get("type") == "layer_results":
+            item["candidates"] = [{key: layer[key] for key in ("id", "title")} for layer in data["layers"]]
+            if item["candidates"]:
+                item["list_id"] = uuid4().hex
+            else:
+                item.pop("list_id", None)
+            # The result reports completeness. The pending list supplies the actual rows and numbering.
+            data["type"] = "pending_layers"
+            data["count"] = len(data.pop("layers"))
+        elif (waiting_for == "dataset" and not intent.get("reuse_candidates")) or (
+                dataset and result.get("error") != "datasetUnavailable"):
+            item.pop("candidates", None)
+            item.pop("list_id", None)
+        item.setdefault("candidates", [])
+        result["pending_id"] = item["id"]
+        if index < 0:
+            pending.append(item)
+    kept = [item for item in pending if item is not None]
+    rejected = {item["id"] for item in kept[MAX_INTENTS:]}
+    for result in results:
+        if result.get("pending_id") in rejected:
+            for key in ("pending_id", "clarification", "data"):
+                result.pop(key, None)
+            result["error"] = "pendingLimit"
+    return kept[:MAX_INTENTS]
 
 
 def limit_layer_results(results):
@@ -798,10 +903,25 @@ async def chat(request: Request):
     body = await request_body(request)
     try:
         payload = Chat.model_validate_json(body)
-        if (not payload.message.strip() or any(not valid(ref.id, CATALOG_ID) for ref in payload.last_results)
-                or any(item.goal not in GOALS or not item.target.strip()
-                       or (item.query is not None and not item.query.strip()) for item in payload.pending)):
+        if (bool(payload.selection) == bool(payload.message and payload.message.strip())
+                or (payload.selection and payload.message is not None)
+                or any(not valid(ref.id, CATALOG_ID) or not ref.title.strip() for ref in payload.last_results)):
             raise ValueError("invalid conversation context")
+        for item in payload.pending:
+            if item.query is not None:
+                if item.id or item.args:
+                    raise ValueError("invalid legacy search term")
+                item.args = {"query": item.query}
+            if (item.goal not in GOALS or not item.target.strip() or not valid_intent_args(item.goal, item.args)
+                    or bool(item.list_id) != bool(item.candidates)
+                    or (item.candidates and (not item.id or item.goal not in LAYER_GOALS | {"query_features"}))
+                    or any(not valid(row.id, CATALOG_ID) or not row.title.strip() for row in item.candidates)
+                    or len({row.id for row in item.candidates}) != len(item.candidates)):
+                raise ValueError("invalid pending intent")
+        for key in ("id", "list_id"):
+            values = [getattr(item, key) for item in payload.pending if getattr(item, key)]
+            if len(set(values)) != len(values):
+                raise ValueError("duplicate pending reference")
     except (ValueError, RecursionError) as exc:
         raise HTTPException(400, "invalidConversation") from exc
 
@@ -809,12 +929,24 @@ async def chat(request: Request):
     deadline = asyncio.get_running_loop().time() + 60
     try:
         async with asyncio.timeout_at(deadline):
-            try:
-                filters = await object_filters(payload.theme_id)
-            except HTTPException:
-                filters = []
-            arguments = await call_model(request, classification_messages(payload, filters), DECLARE_INTENTS)
-            declaration = read_intents(arguments, payload)
+            if selection := payload.selection:
+                if not valid(selection.candidate_id, CATALOG_ID):
+                    raise HTTPException(400, "invalidSelection")
+                intents = [{"goal": item.goal, "target": item.target, "resume": index,
+                            "args": {"dataset_id": selection.candidate_id}}
+                           for index, item in enumerate(payload.pending, 1)
+                           if item.goal == "query_features" and item.list_id == selection.list_id
+                           and any(row.id == selection.candidate_id for row in item.candidates)]
+                if not intents:
+                    raise HTTPException(409, "invalidSelection")
+                declaration = {"intents": intents}
+            else:
+                try:
+                    filters = await object_filters(payload.theme_id)
+                except HTTPException:
+                    filters = []
+                arguments = await call_model(request, classification_messages(payload, filters), DECLARE_INTENTS)
+                declaration = read_intents(arguments, payload)
     except TimeoutError as exc:
         raise HTTPException(504, "chatTimeout") from exc
     except (ValueError, RecursionError) as exc:
@@ -822,20 +954,17 @@ async def chat(request: Request):
     intents = declaration["intents"]
     results = []
     for index, intent in enumerate(intents, 1):
-        if asyncio.get_running_loop().time() >= deadline:
-            results.append({"intent": index, "target": intent["target"], "error": "chatTimeout"})
-        else:
-            results.append(await run_intent(request, payload, index, intent, deadline))
+        if (resume := intent.get("resume")) and "question" not in intent:
+            prior = payload.pending[resume - 1]
+            intent["args"] = continued_args(prior, intent)
+            if (prior.goal == "query_features" and prior.candidates and "dataset_id" not in intent["args"]
+                    and intent["args"].get("query") == prior.args.get("query")):
+                intent["reuse_candidates"] = True
+        results.append(await run_intent(request, payload, index, intent, deadline))
     limit_layer_results(results)
-    response = {"results": results}
+    response = {"results": results, "pending": update_pending(payload, intents, results)}
     if reply := declaration.get("reply"):
         response["reply"] = reply
     elif not intents:
         response["reply"] = "Was möchtest du auf der Karte tun?"
-    resumed = [(intent["resume"], result) for intent, result in zip(intents, results) if "resume" in intent]
-    if resumed:
-        continued = {number for number, result in resumed if "error" not in result}
-        available = MAX_INTENTS - sum("clarification" in result for result in results)
-        response["pending"] = [item.model_dump(exclude_none=True) for index, item in enumerate(payload.pending, 1)
-                               if index not in continued][:available]
     return {**response, **browser_debug(request)}

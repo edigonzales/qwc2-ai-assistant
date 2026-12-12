@@ -40,6 +40,7 @@ export async function selectLayer(LocaleUtils, layer, detailsOnly, executeComman
     const choice = layer.choice;
     return {
         text: actionLabel(LocaleUtils, layer.action, outcome),
-        pending: choice ? pending.filter(item => item.turn !== choice.turn || item.source_intent !== choice.intent) : pending
+        pending: choice ? pending.filter(item => choice.id ? item.id !== choice.id :
+            item.turn !== choice.turn || item.source_intent !== choice.intent) : pending
     };
 }

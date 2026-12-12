@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {runConversation} from '../js/plugins/aichat/conversation.mjs';
-import {presentTurn} from '../js/plugins/aichat/presentation.js';
+import {runConversation, stopConversation, submitConversation} from '../js/plugins/aichat/conversation.mjs';
+import {pendingLayerLists, presentTurn} from '../js/plugins/aichat/presentation.js';
 import {selectLayer} from '../js/plugins/aichat/tools.mjs';
 import de from '../static/translations/de-CH.json' with {type: 'json'};
 
@@ -114,6 +114,148 @@ const locale = {
             .replace(/\{(\d+)\}/g, (_, i) => args[i]);
     }
 };
+
+test('the chat submit and cancel handlers close only the commands confirmed before stopping', async() => {
+    for (const stop of ['complete', 'cancel', 'discard']) {
+        const pending = ['a', 'b'].map(letter => ({
+            id: letter.repeat(32), goal: 'add_layer', target: letter, args: {id: 'fixture.' + letter}, waiting_for: 'map'
+        }));
+        const commands = pending.map(item => ({type: 'add_layer', layer: {title: item.target, id: item.args.id}}));
+        const remaining = {...pending[1], args: {...pending[1].args, query: 'Ergänzter Testlayer'}};
+        const active = {current: new AbortController()};
+        const started = [];
+        const published = [];
+        let release;
+        let snapshot = pending;
+        const waiting = new Promise(ready => {
+            release = ready;
+        });
+        let secondStarted;
+        const atSecond = new Promise(ready => {
+            secondStarted = ready;
+        });
+        const operation = submitConversation(active, active.current, {
+            ...options, pending, checkTheme() {},
+            fetchImpl: async() => Response.json({
+                pending: [pending[0], remaining],
+                results: [...commands.map((command, index) => ({intent: index + 1, command, pending_id: pending[index].id})),
+                    {intent: 3, command: {type: 'get_visible_layers'}}]
+            }),
+            async executeCommand(command) {
+                started.push(command.layer?.title || command.type);
+                if (command.layer?.title === 'b') {
+                    secondStarted();
+                    await waiting;
+                }
+                return command.layer ? {title: command.layer.title, enabled: 1, total: 1} : {total: 0, layers: []};
+            }
+        }, response => {
+            const turn = presentTurn(locale, response, 1, snapshot);
+            snapshot = turn.nextPending;
+            published.push(turn);
+        });
+
+        await atSecond;
+        if (stop !== 'complete') stopConversation(active, stop === 'discard');
+        if (stop === 'cancel') {
+            assert.equal(published[0].confirmations, 1);
+            assert.match(published[0].answer, /«a» ist in der Karte aktiv/);
+            assert.doesNotMatch(published[0].answer, /«b» ist in der Karte aktiv/);
+            active.current = new AbortController();
+            await submitConversation(active, active.current, {
+                ...options, pending: snapshot, checkTheme() {},
+                async fetchImpl(url, request) {
+                    assert.deepEqual(JSON.parse(request.body).pending, [remaining]);
+                    return Response.json({results: [], pending: [], reply: 'Neuer Turn'});
+                }
+            }, response => {
+                snapshot = response.pending;
+                published.push(response);
+            });
+        }
+        release();
+        await operation;
+        assert.deepEqual(started, stop === 'complete' ? ['a', 'b', 'get_visible_layers'] : ['a', 'b']);
+        if (stop === 'complete') {
+            assert.equal(published.length, 1);
+            assert.deepEqual(snapshot, []);
+        } else if (stop === 'discard') {
+            assert.deepEqual(published, []);
+        } else {
+            assert.equal(published.length, 2);
+            assert.deepEqual(snapshot, []);
+        }
+    }
+});
+
+test('pending dataset views keep their list and address through details and unrelated catalog results', async() => {
+    const candidate = {id: 'fixture.shared', title: 'Testgewässer'};
+    const pending = [1, 2].map(number => ({
+        id: String(number).repeat(32), list_id: String(number + 2).repeat(32), goal: 'query_features',
+        target: 'Testgewässer am Aareweg ' + number, args: {address: 'Aareweg ' + number}, candidates: [candidate]
+    }));
+    const independent = presentTurn(locale, {
+        pending,
+        results: [{data: {type: 'layer_results', layers: [{id: 'fixture.foreign', title: 'Andere Liste'}], partial: false}}]
+    }, 2);
+    assert.equal(independent.presented[0].id, 'fixture.foreign');
+    const [first, second] = pendingLayerLists(independent.nextPending);
+    assert.deepEqual([first.subject, second.subject], pending.map(item => item.target));
+    assert.equal(second.rows[0].action, null);
+    const calls = [];
+    const details = await selectLayer(locale, second.rows[0], true, () => assert.fail('Details changed the map'), pending, {
+        async fetchImpl(url, request) {
+            calls.push(url);
+            assert.deepEqual(JSON.parse(request.body), {name: 'get_layer_details', args: {id: candidate.id}});
+            return Response.json(candidate);
+        }
+    });
+    assert.deepEqual(details, {details: candidate});
+    const result = await runConversation({
+        ...options, selection: second.rows[0].selection, pending, lastResults: independent.presented,
+        async fetchImpl(url, request) {
+            calls.push(url);
+            assert.deepEqual(JSON.parse(request.body), {
+                selection: {list_id: pending[1].list_id, candidate_id: candidate.id}, theme_id: options.themeId, pending
+            });
+            return Response.json({
+                pending: [pending[0]],
+                results: [{data: {type: 'feature_results', dataset_id: candidate.id,
+                    numberMatched: 0, partial: false, features: []}}]
+            });
+        },
+        executeCommand: () => assert.fail('A dataset choice changed the map')
+    });
+    assert.deepEqual(calls, ['/assistant-api/v1/geo', '/assistant-api/v1/chat']);
+    assert.deepEqual(presentTurn(locale, result, 3, pending).nextPending, [pending[0]]);
+});
+
+test('an open map intent is retired only after the confirmed command and can be retried by the user', async() => {
+    const layer = {id: 'fixture.map', title: 'Testlayer'};
+    const pending = [{id: '1'.repeat(32), goal: 'add_layer',
+        target: layer.title, args: {id: layer.id}, waiting_for: 'map'}];
+    const command = {type: 'add_layer', layer};
+    const calls = [];
+    const execute = async(input, outcome) => runConversation({
+        ...options, message: 'nochmals', pending: input, async fetchImpl(url, request) {
+            assert.deepEqual(JSON.parse(request.body).pending, pending);
+            return Response.json({pending, results: [{intent: 1, pending_id: pending[0].id, command}]});
+        },
+        executeCommand: actual => {
+            calls.push(actual);
+            return outcome;
+        }
+    });
+    const failed = presentTurn(locale, await execute(pending, {enabled: 0}), 1, pending);
+    assert.deepEqual(failed.nextPending, pending);
+    assert.equal(failed.issue, 'mapActionFailed');
+    assert.equal(failed.confirmations, 0);
+    assert.deepEqual(calls, [command]);
+    const done = presentTurn(locale, await execute(failed.nextPending, {title: layer.title, enabled: 1, total: 1}), 2, pending);
+    assert.deepEqual(done.nextPending, []);
+    assert.equal(done.confirmations, 1);
+    assert.deepEqual(calls, [command, command]);
+});
 
 test('all eight results share the full display budget even when the long result comes last', () => {
     const query = 'Kantonale und kommunale Schutzgebiete und Schutzobjekte aus der rechtskräftigen Nutzungsplanung';

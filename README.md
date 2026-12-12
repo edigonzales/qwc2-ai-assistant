@@ -26,6 +26,8 @@ Beim Klick auf **Details**, **Anzeigen** oder **Entfernen** für einen Kartentre
 der Browser die Layer-Metadaten über `/assistant-api/v1/geo`. QWC2 lädt
 Kartenbilder, Layerdefinitionen, Legenden und Objektinformationen über seine
 gewohnten Dienste.
+**Auswählen** bei einer offenen Fachabfrage sendet die Kandidatenreferenz einmal
+an den Chat-Endpunkt. FastAPI setzt die Abfrage mit den gespeicherten Angaben fort.
 
 ### Beispiel «Gehe nach Solothurn zur Langendorfstrasse 19b»
 
@@ -108,7 +110,7 @@ Beispiele für Anfragen:
 - «Gehe zu Klosterplatz 1 in Solothurn.»
 - «Gehe zum Grundstück 123 in Bellach.»
 - «Lade den Layer mit den Altlasten und gehe zu Grundstück 2084 in Solothurn.»
-- «Welche Werte liefert der Datensatz ch.so.afu.gewaesserschutz.bereiche am Klosterplatz 1 in Solothurn?»
+- «Liegt Klosterplatz 1 in Solothurn in einem Gewässerschutzbereich?»
 - «Mehr Informationen zu Nummer 2.»
 - «Zeige Nummer 2 auf der Karte.»
 - «Entferne den Layer Gemeindegrenzen.»
@@ -118,16 +120,27 @@ Beispiele für Anfragen:
 einen Layer ein oder zoomt auf einen Objekttreffer. Bei einer Rückfrage zum
 Entfernen steht am Kandidaten **Entfernen**. Die Bestätigung bezieht sich
 auf den Ebenenbaum. Sie sagt nichts über den Erfolg einzelner WMS-Bilder aus.
-Nummern im Chat beziehen sich auf die letzte Layerliste.
+Bei offenen Fachabfragen bezieht sich eine Nummer auf die zum Auftrag
+gehörende Trefferliste. Sind mehrere Listen offen, nenne auch den Auftrag
+oder klicke beim passenden Treffer auf **Auswählen**. Andere nummerierte
+Layerbefehle verwenden die letzte allgemeine Liste oder die Liste des
+ausdrücklich fortgesetzten Layerauftrags.
 Die Objektsuche verwendet die Volltextfilter
 des aktuellen Kartenthemas ohne `foreground`. Nach einem Navigationsbefehl
 zoomt QWC2 bei vollständig ausgewertetem, eindeutigem Treffer auf ca. 1:1000
 für Adressen oder auf den ganzen Suchausschnitt für Grundstücke. Bei mehreren
 Treffern oder einer gekürzten Liste kannst du einen Eintrag direkt auswählen
 oder den Befehl mit Ort, Objektart oder Grundbuchkreis präzisieren.
-Die Antwort auf eine Rückfrage setzt den offenen Auftrag mit einer frischen
-Suche fort. Kartenstand und sichtbare Layer liest QWC2 zum Zeitpunkt, an dem
-es den entsprechenden Lesebefehl ausführt.
+In FastAPI bleiben Thema, Ort und angebotene Kandidaten einer offenen
+Fachabfrage über Zwischenfragen hinweg erhalten. Antworte mit dem angebotenen
+Titel, einer eindeutigen Nummer oder ergänze den fehlenden Ort. Für eine
+gespeicherte Strasse mit Hausnummer genügt der Ortsname. Bei einer
+Themenkorrektur kannst du gleichzeitig die neue Adresse angeben. **Details**
+zeigt die Metadaten des Kandidaten. **Auswählen** startet die Fachabfrage
+ohne Modellaufruf und ohne Kartenänderung. **Verlauf löschen** und der Wechsel
+des Kartenthemas verwerfen die offenen Aufträge. Bei **Abbrechen** bleiben
+bereits bestätigte Kartenaktionen sichtbar und abgeschlossen.
+Kartenstand und sichtbare Layer liest QWC2 beim Ausführen des Lesebefehls.
 
 Eine eindeutige Adressnavigation benötigt einen Modellaufruf. Bei mehreren
 Kartentreffern kann das Backend das Modell zusätzlich um deren Reihung bitten.
@@ -172,7 +185,9 @@ docker compose exec -T assistant env -u INFOMANIAK_API_TOKEN -u INFOMANIAK_PRODU
 5. Öffne den KI-Assistenten erneut und sende «Entferne Nummer 2», wobei
    du die Nummer des angezeigten Treffers verwendest. Der Chat bestätigt
    die Entfernung und der Layer verschwindet aus Karte und Ebenenbaum.
-6. Frage «Welche Werte liefert der Datensatz ch.so.afu.gewaesserschutz.bereiche am Klosterplatz 1 in Solothurn?».
+6. Frage «Liegt Klosterplatz 1 in Solothurn in einem Gewässerschutzbereich?».
+   Antworte bei der Rückfrage mit «Gewässerschutzbereiche (Gewässerschutz)»
+   oder klicke beim entsprechenden Kandidaten auf **Auswählen**.
    Prüfe Datensatz, Adresse, LV95-Punkt und den aktuellen Wert aus dem Data Service.
 
 ## Debugging im Standardbetrieb
@@ -223,8 +238,10 @@ Zielauswahl und Ergebnisqualität gelten für FastAPI. Der gemeinsame Client
 verarbeitet weiterhin Antworten des experimentellen Java-Backends. Dessen
 Adressauflösung, Layerauswahl und Ergebnisfelder können abweichen.
 Ausblenden und Entfernen verwenden weiterhin denselben Entfernen-Auftrag.
-Eine allgemeine Verwaltung offener Aufträge über Zwischenfragen hinweg
-und Bezüge auf neue Ergebnisse derselben Nachricht fehlen.
+FastAPI hält bis zu acht offene Aufträge innerhalb des laufenden Chats.
+Die Fortsetzung bezieht sich auf offene Aufträge. Allgemeine Bezüge wie
+«dort» auf erledigte Aufträge und Abhängigkeiten zwischen neuen Aufträgen
+derselben Nachricht sind ausserhalb dieses Ablaufs.
 
 Die App liest öffentliche Kartenkonfigurationen, Kartenbilder und WMTS,
 Suchtreffer, Layerdefinitionen, Objektinformationen, Legenden und Daten.
