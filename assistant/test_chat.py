@@ -177,11 +177,16 @@ class ChatTests(unittest.TestCase):
                                   "pending": [waiting]})
             self.assertEqual(response.json()["pending"], [])
             self.assert_feature_call(geo, "fixture.fach.bauzonen", PLACES[new_address])
-        for message, query in [(text, None), ("Bauzonen an der " + new_address, "Bauzonen"),
-                               (new_address, "Bauzonen")]:
+        selected_by_id = {**pending, "target": "Fachdaten am Aareweg 1",
+                          "args": {"dataset_id": "fixture.fach.grundwasser", "address": "Aareweg 1"}}
+        for previous, message, query in [
+            (pending, text, None), (pending, "Bauzonen an der " + new_address, "Bauzonen"),
+            (pending, new_address, "Bauzonen"), (selected_by_id, text, None),
+            (selected_by_id, "Bauzonen statt Grundwasser, an der " + new_address, None),
+        ]:
             args = {"address": new_address, **({"query": query} if query else {})}
             with self.subTest(message=message, query=query), patch("app.get_geo", side_effect=catalog) as geo:
-                response = self.send({"message": message, "pending": [pending]},
+                response = self.send({"message": message, "pending": [previous]},
                                      model(intent("query_features", message, args=args, resume=1)))
                 self.assertEqual(response.status_code, 200)
                 result, = response.json()["results"]
@@ -232,6 +237,21 @@ class ChatTests(unittest.TestCase):
             response = self.send({"message": "Dort", "pending": [pending]}, model(
                 intent("query_features", "Dort", resume=1, args={"address": "Dort"})))
             self.assertEqual(response.json()["pending"], [pending])
+        with patch("app.get_geo", side_effect=geo) as upstream:
+            previous = {**pending, "args": {**pending["args"], "address": "Hauptstrasse 1 Testort"}}
+            response = self.send({"message": "Solothurn", "pending": [previous]}, model(
+                intent("query_features", "Solothurn", resume=1, args={"address": address})))
+            self.assertIn("clarification", response.json()["results"][0])
+            self.assertEqual(response.json()["pending"], [previous])
+            upstream.assert_not_called()
+        with patch("app.get_geo", side_effect=geo) as upstream:
+            replacement = "Ufergasse 2 Testort"
+            text = "Nein, stattdessen " + replacement
+            response = self.send({"message": text, "pending": [pending]}, model(intent(
+                "query_features", text, resume=1, args={"address": "Hauptstrasse 1 " + replacement})))
+            self.assertEqual(response.json()["pending"], [])
+            self.assertEqual(upstream.call_args_list[0].args[1]["searchtext"], replacement.lower())
+            self.assert_feature_call(upstream, "fixture.fach.a", PLACES[replacement])
 
     def test_feature_point_and_dataset_can_be_completed_in_either_order(self):
         address = next(iter(PLACES))
@@ -276,6 +296,7 @@ class ChatTests(unittest.TestCase):
         open_message = ident + " an der Aareweg 1"
         for text, args, wanted in [
             ("Nein, stattdessen Ufergasse 2 in Testort", {"address": new_address}, PLACES[new_address]),
+            ("Statt Aareweg 1 bitte Ufergasse 2 Testort", {"address": new_address}, PLACES[new_address]),
             ("LV95 2607850 1228800", {"easting": 2607850, "northing": 1228800}, [2607850, 1228800]),
         ]:
             with self.subTest(text=text), patch("app.get_geo", side_effect=feature_geo) as geo:

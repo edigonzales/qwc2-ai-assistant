@@ -204,7 +204,7 @@ def continued_address(address, saved, target, message):
     if parts and grounded:
         return address, False
     previous = address_fields(saved)
-    if previous and not previous[3]:
+    if previous:
         if parts and parts[:2] == previous[:2] and (not previous[2] or previous[2] == parts[2]):
             place = " ".join(part for part in parts[2 if not previous[2] else 3:] if part)
             completed = address
@@ -215,6 +215,11 @@ def continued_address(address, saved, target, message):
             raise ValueError("unspecified address")
         place_words = object_words(place).removeprefix("in ")
         if contains_phrase(object_words(target), place_words) and contains_phrase(object_words(message), place_words):
+            if address_fields(place):
+                # The current text already provides another street and house number.
+                return place, False
+            if previous[3]:
+                return None, False
             return (completed, True) if valid(completed, SEARCH_TEXT) else (None, False)
     if not grounded:
         raise ValueError("unspecified address")
@@ -223,23 +228,33 @@ def continued_address(address, saved, target, message):
 
 def feature_topic_question(prior, args, target, message):
     selected = prior.args.get("dataset_id")
-    if not selected or not (args.keys() & POINT_ARGUMENTS):
+    if not selected:
         return False
+    point_change = bool(args.keys() & POINT_ARGUMENTS)
     if args.get("dataset_id", selected) != selected:
-        args.pop("query", None)
+        if point_change:
+            args.pop("query", None)
         return False
     original = object_words(prior.args.get("query", ""))
     proposed = object_words(args.get("query", ""))
     text, target_text = object_words(message), object_words(target)
     rejects_original = any(re.search(r"\b(?:statt|anstelle von|nicht) " + re.escape(topic) + r"\b", text)
                            for topic in (original, object_words(selected)) if topic)
+    # If the model omits the topic, a replacement of something other than the saved address still needs clarification.
+    replacement = re.search(r"\b(?:statt|anstelle von) (?:der adresse |der |den |dem )?(.+)", text)
+    saved_address = object_words(prior.args.get("address", ""))
+    replaces_address = replacement and saved_address and (replacement[1] + " ").startswith(saved_address + " ")
+    explicit_change = (rejects_original or (replacement and not replaces_address)
+                       or re.search(r"\bstattdessen (?:frage|frag|prüfe|prüf|verwende|nimm|datensatz|thema)\b", text))
+    if not point_change and not explicit_change:
+        return False
     from_place = proposed and words(proposed) <= words(args.get("address", ""))
     if proposed and proposed != original and not from_place:
         if (contains_phrase(target_text, proposed) and contains_phrase(text, proposed)
                 and re.search(r"\b(?:statt|stattdessen|anstelle|sondern)\b", target_text)):
             args.pop("dataset_id", None)
             return False
-    elif not rejects_original:
+    elif not explicit_change:
         args.pop("query", None)
         return False
     # Preserve the new point, but wait for a topic before making another data request.
