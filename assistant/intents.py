@@ -61,6 +61,10 @@ get_feature: Flächenmass einer rechtskräftigen Liegenschaft lesen. args.object
 ohne Befehlswörter, z.B. "45 Grenchen". compare_values: Grösse zweier Grundstücke vergleichen,
 genau ein Auftrag mit object und other (beide als "Nummer Ort" oder Referenz).
 Bei implizitem Vergleich des letzten Paares nur pair=true. Keine zusätzliche Suche oder Navigation.
+query_features für eine ganze Parzelle: object als "Nummer Ort" oder Referenz, niemals address
+oder Mittelpunkt. Bei einer Bedingung "bei Treffer Ebene einblenden" zuerst query_features,
+danach set_layer_visibility mit if_match als 1-basierter Nummer der Fachabfrage auf Auftragsebene
+(neben goal, nicht in args). Niemals die Bedingung weglassen. Andere Bedingungen nicht ausführen.
 Bei Bezug auf ein Objekt in objects für alle Objektaufträge args.object als "@Nummer" verwenden.
 Bei "dort", "hier" oder der Markierung verwende object="active" für die aktuelle QWC-Auswahl.
 Keine Adressen aus history kopieren. Ohne Thema zu einem Ort query_features ohne query.
@@ -98,6 +102,7 @@ INTENT_ITEM = object_schema({
     }, required=[]),
     "layer_result_number": {"type": "integer", "minimum": 1, "maximum": MAX_LAYER_RESULTS},
     "change": {"type": "string", "enum": ["location", "topic", "both", "choice", "retry"]},
+    "if_match": {"type": "integer", "minimum": 1, "maximum": MAX_INTENTS},
     "resume": {"type": "integer", "minimum": 1, "maximum": MAX_INTENTS},
 }, required=["goal"])
 
@@ -297,6 +302,8 @@ def read_task(intent, chat, resumed):
     goal, target, args = intent["goal"], intent.get("target", ""), intent.setdefault("args", {})
     if not args.keys() <= set(GOAL_ARGUMENTS[goal]):
         raise ValueError("arguments do not match intent")
+    if "if_match" in intent and (goal != "set_layer_visibility" or not args.get("visible", True) or "resume" in intent):
+        raise ValueError("invalid conditional action")
     number = intent.get("layer_result_number")
     prior = None
     if index := intent.get("resume"):

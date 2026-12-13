@@ -44,6 +44,7 @@
     "aichat.zoomRef",
     "aichat.equalArea",
     "aichat.larger",
+    "aichat.polygon",
     "aichat.hidden",
     "aichat.hide",
     "aichat.layerRemoved",

@@ -138,6 +138,38 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(path, f"/api/data/v1/{ident}/")
         self.assertEqual(json.loads(params["filter_geom"])["coordinates"], point)
 
+    def test_whole_polygon_and_condition_require_complete_positive_evidence(self):
+        message = "Bei Treffern von test.data auf @1 zeige test.layer"
+        body = {"message": message, "objects": [parcel_ref(1)]}
+        query = intent("query_features", message, args={"object": "@1", "dataset_id": "test.data"})
+        action = intent("set_layer_visibility", "test.layer", args={"id": "test.layer"}, if_match=1)
+        a = [2607600, 1228517]
+        ring = [a, [2607610, 1228517], [2607610, 1228527], a]
+        features = [{"properties": {"name": "Test"}}]
+        parcel = parcel_data(1, 100)
+        for kind, coords, count, rows in [("Polygon", [ring], 1, features),
+                                          ("MultiPolygon", [[ring]], 1, features),
+                                          ("Polygon", [ring], 0, []),
+                                          ("Polygon", [ring], 2, features)]:
+            parcel["features"][0]["geometry"] = {"type": kind, "coordinates": coords}
+            with patch("app.object_filters", return_value=[parcel_layer]), patch("app.get_geo", side_effect=[
+                    parcel, {"type": "FeatureCollection", "numberMatched": count, "features": rows},
+                    {"test.layer": [{"name": "test.layer", "title": "Plan"}]}]) as geo:
+                data, change = self.send(body, model(query, action)).json()["results"]
+                sent = json.loads(geo.call_args_list[1].args[1]["filter_geom"])
+                self.assertEqual((sent["type"], sent["coordinates"]), (kind, coords))
+                self.assertEqual(data["polygon"], "GB-Nr: 10 - Testort")
+                self.assertNotIn("command", change)
+                self.assertEqual("proposal" in change, count == 1)
+                self.assertEqual(geo.call_count, 3 if count == 1 else 2)
+        for coords in [[ring[:-1]], [ring * 300]]:
+            parcel["features"][0]["geometry"] = {"type": "Polygon", "coordinates": coords}
+            with patch("app.object_filters", return_value=[parcel_layer]), patch("app.get_geo", return_value=parcel) as geo:
+                data, change = self.send(body, model(query, action)).json()["results"]
+                self.assertNotIn("data", data)
+                self.assertNotIn("proposal", change)
+                self.assertEqual(geo.call_count, 1)
+
     def test_comparison_requires_two_verified_values_and_reuses_the_record_in_this_message_only(self):
         message = "Vergleiche beide und lies die erste Fläche"
         body = {"message": message, "pair": ["@1", "@2"], "objects": [parcel_ref(1), parcel_ref(2)]}

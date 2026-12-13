@@ -44,6 +44,7 @@
       "zoomRef": "Zoome auf {0}.",
       "equalArea": "Beide Grundstücke sind gleich gross.",
       "larger": "{0} ist um {1} m² grösser.",
+      "polygon": "Geprüfte Fläche · {0}. Ein Treffer kann auch eine Randberührung sein.",
       "hide": "Ausblenden",
       "hidden": "«{0}» wurde ausgeblendet.",
       "layerRemoved": "«{0}» wurde von der Karte entfernt.",

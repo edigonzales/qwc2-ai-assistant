@@ -44,6 +44,7 @@
       "zoomRef": "Zoom to {0}.",
       "equalArea": "Both parcels have the same area.",
       "larger": "{0} is larger by {1} m².",
+      "polygon": "Area checked · {0}. A match may only touch the boundary.",
       "hide": "Hide",
       "hidden": "“{0}” was hidden.",
       "layerRemoved": "“{0}” was removed from the map.",

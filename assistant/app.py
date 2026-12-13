@@ -8,7 +8,7 @@ from itertools import zip_longest
 from time import perf_counter
 from typing import Literal, NotRequired, TypedDict
 from unicodedata import normalize
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from uuid import uuid4
 
 import httpx2 as httpx
@@ -455,13 +455,41 @@ async def resolve_location(address, include_key=False):
     return {"status": status, "candidates": candidates[:5], "partial": data["partial"]}
 
 
-async def query_features(dataset_id, easting, northing):
-    geometry = {"type": "Point", "coordinates": [easting, northing],
-                "crs": {"type": "name", "properties": {"name": "EPSG:2056"}}}
+def checked_geometry(record):
+    geometry = record.get("geometry")
+    if not isinstance(geometry, dict):
+        raise HTTPException(502, "invalidLocation")
+    kind, coords = geometry.get("type"), geometry.get("coordinates")
+    if kind not in ("Point", "Polygon", "MultiPolygon"):
+        raise HTTPException(409, "unsupportedGeometry")
+
+    def point_ok(point):
+        return (isinstance(point, list) and len(point) == 2
+                and valid(point[0], EASTING) and valid(point[1], NORTHING))
+
+    if kind == "Point":
+        ok = point_ok(coords)
+    else:
+        polygons = [coords] if kind == "Polygon" else coords
+        ok = isinstance(polygons, list) and polygons and all(
+            isinstance(poly, list) and poly and all(
+                isinstance(ring, list) and len(ring) >= 4 and all(map(point_ok, ring)) and ring[0] == ring[-1]
+                for ring in poly) for poly in polygons)
+    if not ok:
+        raise HTTPException(502, "invalidLocation")
+    return {"type": kind, "coordinates": coords}
+
+
+async def query_features(dataset_id, easting=None, northing=None, *, geometry=None):
+    if geometry is None:
+        geometry = {"type": "Point", "coordinates": [easting, northing]}
+    geometry = {**geometry, "crs": {"type": "name", "properties": {"name": "EPSG:2056"}}}
     limit = 5
-    data = await get_geo(f"/api/data/v1/{quote(dataset_id, safe='')}/",
-                         {"filter_geom": json.dumps(geometry, separators=(",", ":")), "limit": limit},
-                         "dataUnavailable", "invalidData", "datasetUnavailable")
+    path = f"/api/data/v1/{quote(dataset_id, safe='')}/"
+    params = {"filter_geom": json.dumps(geometry, separators=(",", ":")), "limit": limit}
+    if len(path) + len(urlencode(params)) > 8000:
+        raise HTTPException(413, "geometryTooLarge")
+    data = await get_geo(path, params, "dataUnavailable", "invalidData", "datasetUnavailable")
     raw_features = data.get("features")
     number_matched = data.get("numberMatched")
     if (data.get("type") != "FeatureCollection" or not isinstance(raw_features, list)
@@ -761,9 +789,16 @@ async def area_result(request, payload, result, intent):
 async def object_result(request, payload, result, intent):
     args = intent["args"]
     if ref := args.get("object"):
-        match, _ = await read_object(request, payload, ref)
+        match, record = await read_object(request, payload, ref)
         if not match["bbox"]:
-            raise HTTPException(502, "invalidLocation")
+            geometry = checked_geometry(record)
+            coords = geometry["coordinates"]
+            if geometry["type"] == "Point":
+                match["bbox"] = coords * 2
+            else:
+                polygons = [coords] if geometry["type"] == "Polygon" else coords
+                x, y = zip(*(point for polygon in polygons for ring in polygon for point in ring))
+                match["bbox"] = [min(x), min(y), max(x), max(y)]
         result["data"] = {"type": "object_results", "candidates": [match]}
         zoom_command(result, match)
         return
@@ -868,14 +903,17 @@ async def feature_result(request, payload, result, intent):
     result["dataset_id"] = dataset_id
     if ref := args.get("object"):
         match, record = await read_object(request, payload, ref)
-        geometry = record.get("geometry")
-        if not isinstance(geometry, dict) or geometry.get("type") != "Point":
-            raise HTTPException(502, "invalidLocation")
-        coords = geometry.get("coordinates")
-        if not isinstance(coords, list) or len(coords) != 2 or not valid(coords[0], EASTING) or not valid(coords[1], NORTHING):
-            raise HTTPException(502, "invalidLocation")
+        geometry = checked_geometry(record)
         result["objects"] = [match]
-        point = {"label": match["label"], "easting": coords[0], "northing": coords[1]}
+        if geometry["type"] != "Point":
+            result["polygon"] = match["label"]
+            data = await chat_lookup(request, "query_features", dataset_id=dataset_id, geometry=geometry)
+            result["data"] = {"type": "feature_results", **data}
+            return
+        if match["filter"] == parcel_layer:
+            raise HTTPException(502, "invalidLocation")
+        x, y = geometry["coordinates"]
+        point = {"label": match["label"], "easting": x, "northing": y}
     elif address := args.get("address"):
         location = await chat_lookup(request, "resolve_location", address=address, include_key=True)
         if location["status"] != "resolved":
@@ -961,7 +999,11 @@ async def run_intent(request, payload, index, intent, deadline):
     except TimeoutError:
         result["error"] = "chatTimeout"
     except HTTPException as exc:
-        if exc.detail == "ambiguousParcel":
+        if exc.detail in {"geometryTooLarge", "unsupportedGeometry"}:
+            message = ("Die Geometrie ist für die Abfrage zu gross." if exc.detail == "geometryTooLarge"
+                       else "Für diese Abfrage brauche ich einen Punkt oder eine Fläche.")
+            result["clarification"] = {"message": message}
+        elif exc.detail == "ambiguousParcel":
             clarify(result, "Das Grundstück ist nicht eindeutig. Bitte nenne Nummer und Grundbuchkreis.")
         elif exc.detail == "unsupportedParcel":
             result["clarification"] = {"message": "Diese Abfrage unterstützt nur rechtskräftige Liegenschaften."}
@@ -1190,7 +1232,8 @@ async def chat(request: Request):
     except (ValueError, RecursionError) as exc:
         raise HTTPException(502, "invalidModelResponse") from exc
     intents = declaration["intents"]
-    request.state.reserve_check = any(item.get("goal") in MUTATIONS for item in intents)
+    request.state.reserve_check = any(item.get("goal") in MUTATIONS and not (item.get("if_match") or item.get("question"))
+                                      for item in intents)
     results = []
     for index, intent in enumerate(intents, 1):
         if (resume := intent.get("resume")) and "question" not in intent:
@@ -1199,7 +1242,21 @@ async def chat(request: Request):
             if (prior.goal == "query_features" and prior.candidates and "dataset_id" not in intent["args"]
                     and intent["args"].get("query") == prior.args.get("query")):
                 intent["reuse_candidates"] = True
-        results.append(await run_intent(request, payload, index, intent, deadline))
+        if condition := intent.get("if_match"):
+            data = results[condition - 1].get("data", {}) if condition < index else {}
+            if data.get("type") != "feature_results" or data["partial"] or not data["numberReturned"]:
+                note = ("Kein Treffer. Die Karte bleibt unverändert." if data.get("numberMatched") == 0
+                        else "Die Bedingung ist nicht vollständig geprüft. Keine Kartenänderung.")
+                results.append({"intent": index, "clarification": {"message": note}})
+                continue
+        result = await run_intent(request, payload, index, intent, deadline)
+        if condition:
+            if "command" in result:
+                result["proposal"] = result.pop("command")
+                result["clarification"] = {"message": "Treffer vorhanden. Bitte bestätige das Einblenden."}
+            elif "error" not in result:
+                result = {"intent": index, "clarification": {"message": "Der einzublendende Layer ist nicht eindeutig."}}
+        results.append(result)
     await check_actions(request, payload, intents, results, deadline)
     limit_layer_results(results)
     response = {"results": results, "pending": update_pending(payload, intents, results)}

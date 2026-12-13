@@ -179,6 +179,7 @@ export function presentTurn(LocaleUtils, response, turn, followUp = []) {
             }
         }
         if (alternative) add(LocaleUtils.tr('aichat.alternative', alternative), '', 2);
+        if (result.polygon) add(LocaleUtils.tr('aichat.polygon', result.polygon));
         if (point) {
             const coordinates = 'LV95 ' + point.easting + ' / ' + point.northing;
             add([point.label, coordinates].filter(Boolean).join(' · '), coordinates, 2);
