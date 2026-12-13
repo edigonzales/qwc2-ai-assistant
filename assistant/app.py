@@ -536,9 +536,9 @@ async def call_model(request, messages, tool):
     diagnostic["model_calls"] += 1
     tool_name = tool["function"]["name"]
     options = {"stream": False, "max_tokens": 1600, "temperature": 0.2, "reasoning_effort": "none"}
-    usage = diagnostic.setdefault("usage", {"prompt_tokens": 0, "completion_tokens": 0, "reported_calls": 0})
+    usage = diagnostic["usage"]
     step = {"tool": tool_name}
-    diagnostic.setdefault("steps", []).append(step)
+    diagnostic["steps"].append(step)
     provider = None
     capture = request.state.log_payload or request.state.browser_debug == "content"
     if request.state.debug:
@@ -953,7 +953,8 @@ async def chat(request: Request):
     except (ValueError, RecursionError) as exc:
         raise HTTPException(400, "invalidConversation") from exc
 
-    request.state.diagnostic.update(model_calls=0, geo_calls=0, searches=0)
+    request.state.diagnostic.update(model_calls=0, geo_calls=0, searches=0, steps=[],
+                                    usage={"prompt_tokens": 0, "completion_tokens": 0, "reported_calls": 0})
     deadline = asyncio.get_running_loop().time() + 60
     try:
         async with asyncio.timeout_at(deadline):

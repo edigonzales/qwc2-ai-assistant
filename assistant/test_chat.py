@@ -992,6 +992,8 @@ class ChatTests(unittest.TestCase):
         event = json.loads(output.getvalue())
         self.assertEqual(event["usage"], {"prompt_tokens": 19, "completion_tokens": 6, "reported_calls": 2})
         self.assertEqual([step["tool"] for step in event["steps"]], ["declare_intents", "select_layers"])
+        self.assertEqual([step["prompt_tokens"] for step in event["steps"]], [12, 7])
+        self.assertTrue(all(step["duration_ms"] >= 0 for step in event["steps"]))
 
     def test_layer_ranking_can_only_return_ids_from_this_search(self):
         candidates = [layer_hit("water.one", "Fluss"), layer_hit("water.two", "See")]
