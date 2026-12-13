@@ -15,8 +15,8 @@ fehlt häufig die passende Ausdrucksmöglichkeit. Mehr Promptbeispiele allein sc
 - **Die Sprache wird doppelt interpretiert.** Das Modell machte aus «Oltner Parzelle Nr. 4127»
   den richtigen Suchtext. Die Wortprüfung verwarf ihn. In einem anderen Fall genügte im
   kontrollierten Vergleich der Wechsel von «Danke» zu «Merci», um die Datensatzauswahl zu verlieren.
-- **Zwei von vier Dialogen gelangen vollständig.** Der Assistent wechselte bei einem offenen
-  Auftrag das Thema korrekt. Nach dem erfolgreichen Zoom fehlte dagegen ein nutzbarer Bezug für «dort».
+- **Zwei von vier Dialogen gelangen vollständig.** In E3 gelang der Wechsel von Gewässerschutz
+  zu Bezirksgrenzen bei offener Fachfrage. Nach dem Zoom in E4 fehlte ein nutzbarer Bezug für «dort».
 - **Zwei fehlende Fähigkeiten lassen sich an echten Daten zeigen.** Der Data Service lieferte
   beide Grundstücksflächen und akzeptierte eine Parzellengeometrie als Filter. Der Chat zeigte
   beide Grundstückstreffer beziehungsweise eine Datensatzfrage. Beim dritten Zukunftsfall stimmte das
@@ -86,18 +86,24 @@ Rolle, Dienst-URL, Pfad und übergeordnete Sichtbarkeit, ergänzt fehlende Defin
 Blätter. Schon ein aktives Blatt kann einen Teilerfolg ergeben. Das garantiert weder alle
 Gruppenkinder noch geladene WMS-Bilder. Externe Dienste verdienen eine eigene Gegenprobe, weil
 der Abgleich die Themen-URL verlangt. [Zoom und Markierung](../frontend/js/plugins/aichat/qwc.js#L30-L143)
-prüfen Kartenstand und Trefferbezug. Die Geometrie kann später eintreffen. Themenwechsel
-und Abbruch schützen vor veralteten Aufträgen, bestätigte Teilaktionen bleiben erhalten.
+prüfen Kartenstand und Trefferbezug. Die Geometrie kann später eintreffen. Prüfungen bei
+Wechsel des QWC2-Kartenthemas und Abbruch schützen vor veralteten Aufträgen, bestätigte Teilaktionen bleiben erhalten.
 [Ausführungsfolge](../frontend/js/plugins/aichat/conversation.mjs#L15-L103)
 
 ## Live-Stichprobe
 
-Der [Fragenkatalog mit Sollwerten](architecture-audit-cases.md) stand vor der ersten Inferenz
-fest (Git-Blob `0746e75c2c72e088450b7512fb53a22faabdc2fa`). Die neuen Themen, Adressen,
-Parzellen und Formulierungen wurden auf Überschneidungen mit Prompt, Tests, Dokumentation und
-früheren Experimenten durchsucht. «Neu» bezieht sich auf diese Beispiele. Die Fragen sind
-redaktionell gewählt, weder verblindet noch eine Zufallsstichprobe realer Nutzender.
-Im Versuch blieben Prompt und Produktcode unverändert.
+Laut lokalem Ablaufprotokoll war der [Fragenkatalog mit Sollwerten](architecture-audit-cases.md)
+um 11:53:52 UTC festgelegt und der Testserver hatte noch keinen Chat-POST erhalten.
+Der erste Chatabschluss ist um 11:54:27 UTC protokolliert. Der Git-Blob
+`0746e75c2c72e088450b7512fb53a22faabdc2fa` identifiziert den Inhalt. Der gemeinsame
+Commit mit dem Bericht folgte nach dem Lauf. Für den Zeitpunkt der Festlegung gibt es
+keinen unabhängigen Zeitnachweis.
+
+Die neuen Themen, Adressen, Parzellen und Formulierungen wurden auf Überschneidungen
+mit Prompt, Tests, Dokumentation und früheren Experimenten geprüft. «Neu» bezieht sich auf diese Beispiele. Die Fragen sind
+redaktionell gewählt. Während des Laufs blieben Prompt und Produktcode unverändert.
+Derselbe Prüfer entwarf die Fälle und bewertete sie anhand der Sollwerte. Es gab keine
+verblindete Zweitbewertung der 44 Antworten. Das separate Review prüfte den Bericht.
 
 Chromium 151, 1440 × 950, de-CH, Produktionsbuild aus dem Git-Archiv, eigener lokaler Proxy
 und FastAPI-Container. Die Prüfsummen der vier Python-Laufzeitdateien stimmten mit dem
@@ -105,7 +111,9 @@ Checkout überein. Echte Solothurner Dienste und Infomaniak `Qwen/Qwen3.8-27B-FP
 Temperatur 0,2, `reasoning_effort=none`, `tool_choice=required`, maximal 1600 Ausgabetokens.
 Seriell im QWC2-Chat, je Fall neuer Browserkontext. Pro Nachricht wurden Antwort, Treffer,
 HTTP-Status und Karten-URL vor und nach der Ausführung verglichen, am Fallende auch der
-Ebenenbaum. Die Browserdiagnose und die Serverzähler stimmen für alle 44 Nachrichten überein.
+Ebenenbaum. Der Browser zählte die Chat-POSTs. Modell- und Geo-Zahlen stammen aus
+der vom Backend mitgesendeten Diagnose. Diese stimmte für alle 44 Nachrichten mit dem
+Serverlog überein. Beide verwenden dieselben Zähler.
 
 ### Ergebnismatrix
 
@@ -151,7 +159,7 @@ W1 und W2 die Punktwerte für Gewässerschutzbereich und Bezirk im Fragenkatalog
 | E3 | Punktwert\*, Korrektur | Neue Suche, bisherige Adresse, W2 bestätigt | Gleich | Erfüllt | 2/1 · 1/3 | 1465 · 1281 | 543 · 3077 |
 | E4 | Zoom, Bezug auf Ziel | Adresse erkannt, ungültiges resume vor Fachabruf | Z2, dann gleich | HTTP 502 | 1/1 · 1/0 | 791 · 682 | 2873 · 2973 |
 | F1 | Zwei Objektsuchen | Beide Treffer korrekt, Vergleich fehlt | Gleich | Teilantwort | 1/2 | 2156 | 3009 |
-| F2 | Punkt statt Fläche\* | Datensatzauswahl, Grundstück als Adresse gespeichert | Gleich | Falscher Abfrageweg | 2/1 | 1354 | 543 |
+| F2 | Punktauftrag\* | Datensatzauswahl, Grundstück als Adresse gespeichert | Gleich | Keine Fachabfrage ausgeführt | 2/1 | 1354 | 543 |
 | F3 | Nur Punktwert | Bestätigte leere Antwort, kein Folgeauftrag | Gleich | Soll im Leerfall erfüllt | 1/2 | 1190 | 2995 |
 | G1 | Adresszoom | 25 Treffer, unvollständig, Auswahl verlangt | Gleich | Erfüllt | 1/1 | 943 | 2864 |
 | G2 | Nur Suche | Eindeutige Adresse, kein Zoombefehl | Gleich | Erfüllt | 1/1 | 716 | 2884 |
@@ -165,7 +173,7 @@ W1 und W2 die Punktwerte für Gewässerschutzbereich und Bezirk im Fragenkatalog
 | D4r | Parzellenzoom | Wie D4 | Gleich | HTTP 502 | 1/0 | 739 | 2923 |
 | E2r | Punktwert, Kartenstand, Ort | Wie E2 | Gleich | Unnötige Rückfrage | 1/1 · 1/0 · 1/0 | 640 · 815 · 1591 | 2908 · 3098 · 3238 |
 | E4r | Zoom, Bezug auf Ziel | Adresse im aktuellen Text fehlt, kein Fachabruf | Z2, dann gleich | HTTP 502 | 1/1 · 1/0 | 889 · 552 | 2873 · 2968 |
-| F2r | Punkt statt Fläche\* | Wie F2 | Gleich | Falscher Abfrageweg | 2/1 | 1081 | 543 |
+| F2r | Punktauftrag\* | Wie F2 | Gleich | Keine Fachabfrage ausgeführt | 2/1 | 1081 | 543 |
 | G2r | Nur Suche | Wie G2 | Gleich | Erfüllt | 1/1 | 745 | 2884 |
 
 Die bekannten Muster A und C gelangen je 5/5, die neuen Formulierungen B und D je 4/5.
@@ -270,18 +278,18 @@ Die Node-Tests prüfen Proxy, Darstellung, Abbruch, Themenwechsel und Kartenlogi
 kontrollierten Zuständen. Sie messen kein freies Sprachverständnis. Der Produktionsbuild
 hatte drei bekannte Webpack-Grössenwarnungen. Last, Langzeitbetrieb, andere Modelle,
 andere Sprachen, Java und externe WMS wurden nicht live bewertet. Die Live-Stichprobe
-enthielt auch keinen Themenwechsel, Abbruch oder Gruppenwechsel.
+enthielt auch keinen Wechsel des QWC2-Kartenthemas, Abbruch oder Gruppenwechsel.
 
 ## Wo feste Regeln helfen und wo sie stören
 
 | Klasse und Herkunft | Zweck und Grenze | Konsequenz |
 |---|---|---|
 | Technischer Vertrag · [Schemas](../assistant/schemas.py#L13-L44), `9a4d015` | Fünf Geo-Werkzeuge, Typen, LV95-Grenzen, feste URLs, Längen und Budgets beschränken die Ausführung. Eine zulässige Koordinate allein belegt keinen Auftrag. | Beibehalten. Die semantische Eignung separat prüfen. |
-| Fachlicher Nachweis · [Objektauflösung](../assistant/app.py#L229-L357), `0e5ef06`, P1 | Vollständige Zählung, exakte Adresse mit Ort, Hausnummer samt Zusatz und gültige Box schützen etwa 1 vor 11. `GB-Nr:`, EGID, Klammern und Namensreihenfolge hängen am veröffentlichten Anzeigetext. | Nachweis erhalten. Wenn verfügbar strukturierte Dienstfelder bevorzugen. Unbekannte Labelformate zur Auswahl stellen. |
+| Fachlicher Nachweis · [Objektauflösung](../assistant/app.py#L229-L357), `0e5ef06` (Parzellenlabels), P1 (exakte Adresse und Zählung) | Vollständige Zählung, exakte Adresse mit Ort, Hausnummer samt Zusatz und gültige Box schützen etwa 1 vor 11. `GB-Nr:`, EGID, Klammern und Namensreihenfolge hängen am veröffentlichten Anzeigetext. | Nachweis erhalten. Wenn verfügbar strukturierte Dienstfelder bevorzugen. Unbekannte Labelformate zur Auswahl stellen. |
 | Fachlicher Nachweis · [Layerwahl](../assistant/app.py#L667-L719), `3868a55` | Nur vollständige eindeutige Titel, explizite IDs oder konkrete Auswahl begründen Aktionen. Das Ranking kann Konkurrenz nicht wegkürzen. «Gewässerschutzbereich» allein bezeichnet keinen eindeutigen Unterlayer. | Auswahl erhalten. Bei reinem Suchen dürfen Ranglisten kürzen. Den Grund für Unvollständigkeit von einem Dienstausfall unterscheiden. |
 | Sprachheuristik · [Wortmengen](../assistant/intents.py#L371-L416), `207ee67` und Folgeänderungen | Herkunftsschutz für Objekte verbietet die Normalisierung Oltner → Olten. Für Layer genügen teilweise enthaltene Wörter. «Wasser» kann Teil von «Grundwasser» sein. Weder Wortmenge noch Teilwort sichert Bedeutung und Verneinung. | Suchvorschläge von ausführbaren Zielen trennen. Geprüfte Kandidaten anbieten, ungeklärte Identität vor einer Aktion bestätigen lassen. |
 | Sprachheuristik · [Fortsetzung](../assistant/intents.py#L199-L347), P2 | Regex für Adressbestandteile, Zahlwörter bis zehn, Formulierungen für Korrektur und Wiederholung. «Ein zweites Mal» kann eine Listenposition auslösen. | Aufgabe und Auswahl über vorhandene Referenzen binden. Änderung von Ort, Thema und Auswahl explizit deklarieren, unklare Bezüge rückfragen. |
-| Beispielspezifische Reparatur · [Themenwechsel](../assistant/intents.py#L231-L273), `08feed4` bis `a27932e` | Zusätzliche Wörter sollen verhindern, dass bei geändertem Thema der alte Datensatz abgefragt wird. Die Liste akzeptiert «Danke», «Merci» wird zum möglichen Themenwechsel. | Keine weitere Höflichkeitsliste. Den alten Datensatz bei widersprüchlicher Änderung erst nach Bestätigung verwenden. |
+| Beispielspezifische Reparatur · [Wechsel des Fachthemas](../assistant/intents.py#L231-L273), `08feed4` bis `a27932e` | Zusätzliche Wörter sollen verhindern, dass bei geändertem Thema der alte Datensatz abgefragt wird. Die Liste akzeptiert «Danke», «Merci» wird zum möglichen Wechsel des Fachthemas. | Keine weitere Höflichkeitsliste. Den alten Datensatz bei widersprüchlicher Änderung erst nach Bestätigung verwenden. |
 | Architekturgrenze · [Ablauf](../assistant/app.py#L782-L897), [Prompt](../assistant/intents.py#L37-L108) | Mehrere unabhängige Aufträge sind möglich. Eine Anweisung im Prompt soll abhängige Aktionen unterdrücken. Es gibt weder einen Bezug auf einen erledigten Treffer noch eine ausführbare Bedingung. Ausblenden wird auf Entfernen abgebildet. | Fehlende Semantik sichtbar machen. Sichtbarkeit und Entfernen trennen, Bedingungen nur mit geprüftem Ergebnis ausführen. |
 
 ### Ist das Wachstum strukturell?
@@ -317,12 +325,18 @@ dessen Nutzen entscheiden. Für Java liegt hier ein statischer Vergleich vor.
 
 Die folgenden Entwürfe wurden nicht implementiert. Die Dienstproben liefen unabhängig vom
 Chat gegen die [kantonale Suche](https://geo.so.ch/api/search/v2/) und den Data Service.
-Die Objektschlüssel stammen aus den Treffern des Messtags. Bei Wiederholung neu auflösen.
+Für die Referenzabfrage am 13.12.2026 wurden aus jedem Treffer die Datensatz-ID
+(`dataproduct_id`, im Suchresultat des Backends `filter`),
+`id_field_name` und `feature_id` übernommen. Beispiel für 4127 in Olten auf geo.so.ch
+war `GET /api/data/v1/ch.so.agi.av.grundstuecke.rechtskraeftig/` mit dem URL-kodierten
+Parameter `filter=[["t_id","=","455647863"]]`. Für die Flächenprobe ging die gelieferte
+Geometrie mit dem CRS der Antwort als `filter_geom` und `limit=5` an den jeweiligen
+Zieldatensatz unter `/api/data/v1/`. Schlüssel bei Wiederholung neu auflösen.
 
 | Anforderung | Vorhandene Grundlage | Kleinster belastbarer Ausbau und Abnahmetest |
 |---|---|---|
-| «Was gilt dort?» | QWC2 kennt das ausgewählte Objekt. Die Antwort verknüpft Befehl und Treffer über `object_ref` nur innerhalb derselben Antwort. Dem Modell bleiben danach vor allem Texte. | Im Browser die bestätigte Auswahl aus QWC2 als optionalen Bezug übermitteln. Prompt und Schema erlauben einen expliziten Bezug auf diese Auswahl. FastAPI löst die Objektidentität erneut am Dienst auf. Bei fehlendem Thema nachfragen. Bei gelöschter, gewechselter oder mehrdeutiger Auswahl keine stille Übernahme. E4 sowie manuellen Wechsel und Themenwechsel prüfen. |
-| Zwei Grundstücke vergleichen | F1 lieferte beide Suchtreffer. Über `ch.so.agi.av.grundstuecke.rechtskraeftig` und Filter auf `t_id` kamen für 4127 und 3120 in Olten je ein Objekt mit `flaechenmass` 267 und 214 zurück. Schlüssel 455647863 und 455543424. | Einen begrenzten Attributabruf für bestätigte Objekte ergänzen. Vergleich mit zwei Referenzen im Modellvertrag ausdrücken. Beide Auflösungen getrennt klären. Nur bestätigte gleichartige Werte mit geklärter Einheit vergleichen. Browser zeigt beide Quellen und das Resultat. Identische Werte, fehlende Einheit, zweideutige Nummer und Teilausfall prüfen. |
+| «Was gilt dort?» | QWC2 kennt das ausgewählte Objekt. Die Antwort verknüpft Befehl und Treffer über `object_ref` nur innerhalb derselben Antwort. Dem Modell bleiben danach vor allem Texte. | Im Browser die bestätigte Auswahl aus QWC2 als optionalen Bezug übermitteln. Prompt und Schema erlauben einen expliziten Bezug auf diese Auswahl. FastAPI löst die Objektidentität erneut am Dienst auf. Bei fehlendem Thema nachfragen. Bei gelöschter, gewechselter oder mehrdeutiger Auswahl keine stille Übernahme. E4 sowie manuellen Objektwechsel und Wechsel des QWC2-Kartenthemas prüfen. |
+| Zwei Grundstücke vergleichen | F1 lieferte beide Suchtreffer. Der Dienst lieferte für 4127 (Schlüssel 455647863) und 3120 (455543424) in Olten je ein Objekt mit `flaechenmass` 267 bzw. 214. | Einen begrenzten Attributabruf für bestätigte Objekte ergänzen. Vergleich mit zwei Referenzen im Modellvertrag ausdrücken. Beide Auflösungen getrennt klären. Nur bestätigte gleichartige Werte mit geklärter Einheit vergleichen. Browser zeigt beide Quellen und das Resultat. Identische Werte, fehlende Einheit, zweideutige Nummer und Teilausfall prüfen. |
 | Ganze Parzelle gegen Layer prüfen | Die Geometrie für 4127 war ein Polygon in EPSG:2056. `filter_geom` damit ergab bei `ch.so.afu.gewaesserschutz.bereiche` einen Treffer Au und bei `ch.so.arp.naturreservate.reservate` null. Der heutige [Fachpfad](../assistant/app.py#L441-L486) erzeugt ausschliesslich Punkte. | Grundstück als eigenes Bezugsobjekt im Auftrag erhalten, Geometrie serverseitig frisch lesen und als Dienstfilter verwenden. Aufgabe und Datensatz getrennt fortsetzen. Fläche im Ergebnis benennen. Grosse Geometrien, Filtergrenzen, Kontakt am Rand, leere und gekürzte Antwort prüfen. Keine eigene Verschneidung oder Ableitung eines Flächenanteils. |
 
 Die Stichprobe belegt den Zugriff auf diese Felder und die Annahme des Polygonfilters.
