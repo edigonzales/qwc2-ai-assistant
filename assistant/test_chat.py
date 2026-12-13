@@ -138,6 +138,23 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(path, f"/api/data/v1/{ident}/")
         self.assertEqual(json.loads(params["filter_geom"])["coordinates"], point)
 
+    def test_encoded_provider_array_obeys_the_same_limits_and_grounding(self):
+        for query, status in [("82 Olten", 200), ("81 Olten", 502)]:
+            text = "Die Oltner Parzelle 82"
+            args = {"intents": json.dumps([intent("zoom", "82 Olten", args={"query": query})])}
+            answer = httpx.Response(200, json=completion(calls=[call("declare_tasks", args)]))
+            hit = object_hit(parcel_layer, "GB-Nr: 82 - Olten (Liegenschaft)")
+            with patch("app.object_filters", return_value=[parcel_layer]), patch("app.get_geo", return_value={
+                    "results": [hit], "result_counts": [{"dataproduct_id": parcel_layer, "count": 1}]}) as geo:
+                response = self.send({"message": text}, answer)
+                self.assertEqual(response.status_code, status)
+                if status == 200:
+                    result, = response.json()["results"]
+                    self.assertIn("proposal", result)
+                    self.assertNotIn("command", result)
+                else:
+                    geo.assert_not_called()
+
     def test_whole_polygon_and_condition_require_complete_positive_evidence(self):
         message = "Bei Treffern von test.data auf @1 zeige test.layer"
         body = {"message": message, "objects": [parcel_ref(1)]}

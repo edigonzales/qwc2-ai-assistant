@@ -60,7 +60,7 @@ Bei Ortsbezug und Datensatz stets query_features. Dazu address als Strasse Hausn
 get_feature: Flächenmass einer rechtskräftigen Liegenschaft lesen. args.object als "Nummer Ort"
 ohne Befehlswörter, z.B. "45 Grenchen". compare_values: Grösse zweier Grundstücke vergleichen,
 genau ein Auftrag mit object und other (beide als "Nummer Ort" oder Referenz).
-Bei implizitem Vergleich des letzten Paares nur pair=true. Keine zusätzliche Suche oder Navigation.
+Bei implizitem Vergleich des letzten Paares nur pair=true. Bei mehr als zwei möglichen Grundstücken klären. Keine zusätzliche Suche oder Navigation.
 query_features für eine ganze Parzelle: object als "Nummer Ort" oder Referenz, niemals address
 oder Mittelpunkt. Bei einer Bedingung "bei Treffer Ebene einblenden" zuerst query_features,
 danach set_layer_visibility mit if_match als 1-basierter Nummer der Fachabfrage auf Auftragsebene
@@ -131,6 +131,7 @@ def classification_messages(chat, filters):
                                     for position, candidate in enumerate(item.candidates, 1)]}
                     for number, item in enumerate(chat.pending, 1)],
         "object_filters": filters,
+        "pair": chat.pair,
         "objects": [{"ref": row.ref, "label": row.label, "active": row.ref == chat.active}
                     for row in chat.objects],
     }
@@ -300,6 +301,8 @@ def read_task(intent, chat, resumed):
         raise ValueError("invalid task")
     message_words = words(chat.message)
     goal, target, args = intent["goal"], intent.get("target", ""), intent.setdefault("args", {})
+    if "address" in args and args.keys() & {"easting", "northing"}:
+        raise ValueError("conflicting locations")
     if not args.keys() <= set(GOAL_ARGUMENTS[goal]):
         raise ValueError("arguments do not match intent")
     if "if_match" in intent and (goal != "set_layer_visibility" or not args.get("visible", True) or "resume" in intent):
@@ -316,11 +319,18 @@ def read_task(intent, chat, resumed):
         raise ValueError("invalid layer result reference")
 
     if not target and goal not in MAP_READS:
-        raise ValueError("missing intent target")
+        if not args or len(chat.message) > INTENT_TARGET["maxLength"]:
+            raise ValueError("missing intent target")
+        target = chat.message
     prior_words = words(prior.target) if prior and goal in OBJECT_GOALS else set()
     allowed_words = message_words | prior_words
     if not words(target) <= allowed_words:
-        raise ValueError("unsupported intent target")
+        if goal in OBJECT_GOALS | {"search_layers"} and args.get("query") and len(chat.message) <= INTENT_TARGET["maxLength"]:
+            if goal == "zoom":
+                intent["confirm"] = True
+            target = chat.message
+        else:
+            raise ValueError("unsupported intent target")
     if number and not list_number_in_target(number, target):
         raise ValueError("unspecified layer result number")
     intent["target"] = target
@@ -348,9 +358,8 @@ def read_task(intent, chat, resumed):
             intent["question"] = "Welche beiden Grundstücke möchtest du vergleichen?"
         else:
             args.update(object=chat.pair[0], other=chat.pair[1])
-    if args.get("object"):
-        if args.keys() & (POINT_ARGUMENTS | ({"query", "filters", "scale"} if goal == "zoom" else set())):
-            raise ValueError("conflicting locations")
+    if args.get("object") and (args.keys() & POINT_ARGUMENTS or goal == "zoom" and len(args) > 1):
+        raise ValueError("conflicting locations")
     for key in ("object", "other"):
         obj = args.get(key)
         if not obj:
@@ -363,9 +372,10 @@ def read_task(intent, chat, resumed):
               not words(obj) <= words(re.sub(r"@\d+", "", chat.message))):
             intent["question"] = "Welches Objekt meinst du? Wähle einen Eintrag aus dem Gespräch oder nenne den Ort."
     explicit_refs = set(re.findall(r"@[1-9]\d*", chat.message))
-    if explicit_refs and goal in {"compare_values", "get_feature", "query_features", "zoom"} and not (
-            explicit_refs & {args.get("object"), args.get("other")}):
-        intent["question"] = "Bitte präzisiere den Objektverweis."
+    if goal in {"compare_values", "get_feature", "query_features", "zoom"}:
+        scoped = set(re.findall(r"@[1-9]\d*", target)) or explicit_refs
+        if not scoped <= {args.get("object"), args.get("other")}:
+            intent["question"] = "Bitte präzisiere den Objektverweis."
     if prior and goal == "query_features" and "question" not in intent:
         if "address_completion" in intent and not intent.get("change"):
             intent["question"] = "Welchen Ort meinst du?"
@@ -374,11 +384,14 @@ def read_task(intent, chat, resumed):
     if query := args.get("query"):
         query_words, target_words = words(query), words(target)
         if goal in OBJECT_GOALS:
+            if not prior and re.findall(r"\d+", query) != re.findall(r"\d+", target):
+                raise ValueError("unspecified object number")
             old_query = prior.args.get("query", "") if prior else ""
             if not query_words <= (target_words | prior_words | words(old_query)):
-                if re.findall(r"\d+", query) != re.findall(r"\d+", target):
+                if prior and not set(re.findall(r"\d+", query)) <= set(re.findall(r"\d+", target + " " + old_query)):
                     raise ValueError("unspecified object number")
-                intent["confirm"] = True
+                if goal == "zoom":
+                    intent["confirm"] = True
             if old_query and not words(old_query) <= query_words:
                 args["query"] = f"{old_query} {query}"
             elif old_query and (addition := target_words - prior_words) and not addition & query_words:
@@ -406,7 +419,10 @@ def read_task(intent, chat, resumed):
 def read_intents(declaration, chat):
     if not isinstance(declaration, dict) or set(declaration) != {"intents"}:
         raise ValueError("invalid declaration")
-    items = declaration.get("intents")
+    items = declaration["intents"]
+    # Infomaniak sometimes encodes the array itself as JSON inside the tool arguments.
+    if isinstance(items, str):
+        items = json.loads(items)
     if not isinstance(items, list) or len(items) > MAX_INTENTS:
         raise ValueError("invalid task list")
     intents, resumed = [], set()

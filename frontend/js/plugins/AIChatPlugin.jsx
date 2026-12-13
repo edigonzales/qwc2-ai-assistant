@@ -163,10 +163,15 @@ export default function AIChatPlugin() {
                 if (current.current !== turnTheme || current.switching) throw new Error('themeChanged');
             };
             const context = objectContext(directory, selected, message, followUp);
+            let waiting = true;
             await submitConversation(active, controller, {
                 context,
                 message, selection, history, lastResults: results, themeId: turnTheme?.id,
-                executeCommand, diagnostics, pending: followUp, checkTheme
+                executeCommand, diagnostics, pending: followUp, checkTheme: () => {
+                    checkTheme();
+                    if (waiting && selectedObject(store.getState()) !== selected) throw new Error('invalidSelection');
+                    waiting = false;
+                }
             }, response => {
                 const {answer, presented, objectRows, nextPending, confirmations, issue} =
                     presentTurn(LocaleUtils, response, turnKey, followUp);
@@ -206,12 +211,12 @@ export default function AIChatPlugin() {
         active.current = controller;
         setBusy(true);
         setError(null);
-        setProposals(previous => previous.filter(item => item !== result));
         try {
             const execute = createQwcCommandExecutor(store, controller.signal);
             const outcome = await execute(result.proposal, result.data);
             controller.signal.throwIfAborted();
             if (theme !== store.getState().theme.current) throw new Error('themeChanged');
+            setProposals(previous => previous.filter(item => item !== result));
             if (result.pending_id && pendingIntents.current?.theme === theme) {
                 pendingIntents.current.items = pendingIntents.current.items.filter(item => item.id !== result.pending_id);
             }
@@ -260,15 +265,15 @@ export default function AIChatPlugin() {
         const start = performance.now();
         try {
             const executeCommand = createQwcCommandExecutor(store, controller.signal);
-            const selected = await selectLayer(LocaleUtils, layer, detailsOnly, executeCommand, pendingIntents.current?.items,
+            const choice = await selectLayer(LocaleUtils, layer, detailsOnly, executeCommand, pendingIntents.current?.items,
                 {signal: controller.signal, diagnostics});
             controller.signal.throwIfAborted();
             if (theme !== store.getState().theme.current) throw new Error('themeChanged');
             if (detailsOnly) {
-                setDetails({key, data: selected.details});
+                setDetails({key, data: choice.details});
             } else {
-                setNotice(selected.text);
-                if (pendingIntents.current?.theme === theme) pendingIntents.current = {theme, items: selected.pending};
+                setNotice(choice.text);
+                if (pendingIntents.current?.theme === theme) pendingIntents.current = {theme, items: choice.pending};
             }
             diagnostics.record('result.action', {tool: name, duration_ms: performance.now() - start, map_confirmed: !detailsOnly});
         } catch (err) {
@@ -302,7 +307,7 @@ export default function AIChatPlugin() {
                                         <button className="button" disabled={busy} onClick={() => resultAction(layer, key)} type="button">
                                             {layer.selection ? LocaleUtils.tr('aichat.select') :
                                                 layer.action === 'hide_layer' ? LocaleUtils.tr('aichat.hide') :
-                                                layer.action === 'remove_layer' ? LocaleUtils.tr('aichat.remove') : LocaleUtils.tr('aichat.show')}
+                                                    layer.action === 'remove_layer' ? LocaleUtils.tr('aichat.remove') : LocaleUtils.tr('aichat.show')}
                                         </button>
                                     ) : <small>{layer.id}</small>}
                                 </div>
@@ -373,11 +378,11 @@ export default function AIChatPlugin() {
                         <summary>{LocaleUtils.tr('aichat.directory')} ({directory.length})</summary>
                         {directory.map(row => (
                             <div className="aichat-buttons" key={row.ref}>
-                                <button className="button" disabled={busy} type="button"
-                                    onClick={() => setInput(text => (text + ' ' + row.ref + ' ').trimStart().slice(0, limits.messageLength))}>
+                                <button className="button" disabled={busy} onClick={() => setInput(text => (text + ' ' + row.ref + ' ').trimStart().slice(0, limits.messageLength))}
+                                    type="button">
                                     {row.ref} · {row.label}
                                 </button>
-                                <button className="button" disabled={busy} type="button" onClick={() => submit(LocaleUtils.tr('aichat.zoomRef', row.ref))}>
+                                <button className="button" disabled={busy} onClick={() => submit(LocaleUtils.tr('aichat.zoomRef', row.ref))} type="button">
                                     {LocaleUtils.tr('aichat.show')}
                                 </button>
                             </div>

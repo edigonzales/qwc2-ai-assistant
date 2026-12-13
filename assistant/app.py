@@ -146,6 +146,9 @@ class IntentResult(TypedDict):
     point: NotRequired[dict]
     data: NotRequired[dict]
     command: NotRequired[PointCommand | ExtentCommand | LayerCommand | MapReadCommand]
+    proposal: NotRequired[PointCommand | ExtentCommand | LayerCommand]
+    objects: NotRequired[list[dict]]
+    polygon: NotRequired[str]
     clarification: NotRequired[dict]
     pending_id: NotRequired[str]
     waiting_for: NotRequired[str]
@@ -487,7 +490,7 @@ async def query_features(dataset_id, easting=None, northing=None, *, geometry=No
     limit = 5
     path = f"/api/data/v1/{quote(dataset_id, safe='')}/"
     params = {"filter_geom": json.dumps(geometry, separators=(",", ":")), "limit": limit}
-    if len(path) + len(urlencode(params)) > 8000:
+    if len(path) + 1 + len(urlencode(params)) > 8000:
         raise HTTPException(413, "geometryTooLarge")
     data = await get_geo(path, params, "dataUnavailable", "invalidData", "datasetUnavailable")
     raw_features = data.get("features")
@@ -706,7 +709,11 @@ def clarify(result, message, waiting_for="clarification"):
 async def read_object(request, payload, ref):
     row = next((item for item in payload.objects if item.ref == ref), None)
     if not row and not ref.startswith("@"):
+        if parcel_layer not in await object_filters(payload.theme_id):
+            raise HTTPException(409, "parcelScope")
         data = await chat_lookup(request, "search_objects", query=ref, filters=[parcel_layer], theme_id=payload.theme_id)
+        if not data["candidates"] and not data["partial"]:
+            raise HTTPException(404, "parcelMissing")
         hit = next((item for item in data["candidates"] if item["ref"] == data["zoom_ref"]), None)
         if not hit or hit.get("id_field_name") != "t_id":
             raise HTTPException(409, "ambiguousParcel")
@@ -729,7 +736,8 @@ async def read_object(request, payload, ref):
     crs = data.get("crs")
     features = data.get("features")
     if (data.get("type") != "FeatureCollection" or not isinstance(features, list) or len(features) != 1
-            or not isinstance(features[0], dict) or data.get("numberMatched") != 1 or data.get("numberReturned") != 1
+            or not isinstance(features[0], dict)
+            or any(type(data.get(k)) is not int or data[k] != 1 for k in ("numberMatched", "numberReturned"))
             or not isinstance(crs, dict) or not isinstance(crs.get("properties"), dict)
             or crs["properties"].get("name") not in ("EPSG:2056", "urn:ogc:def:crs:EPSG::2056")):
         raise HTTPException(502, "invalidData")
@@ -863,11 +871,8 @@ async def layer_candidates(request, result, intent):
         term = " ".join(query.casefold().split())
         target = object_words(intent["target"])
         words = object_words(term)
-        if goal == "query_features":
-            # The target also includes the address or coordinates. Never match part of a word.
-            requested = f" {words} " in f" {target} "
-        else:
-            requested = target == words or re.sub(r"^(?:layer|karte|ebene) ", "", target) == words
+        # A whole catalog title can appear alongside a verb, address or coordinates.
+        requested = f" {words} " in f" {target} "
         exact = [layer for layer in layers if layer["title"].casefold() == term]
         if words and requested and len(exact) == 1:
             return exact[0]["id"]
@@ -1003,6 +1008,10 @@ async def run_intent(request, payload, index, intent, deadline):
             message = ("Die Geometrie ist für die Abfrage zu gross." if exc.detail == "geometryTooLarge"
                        else "Für diese Abfrage brauche ich einen Punkt oder eine Fläche.")
             result["clarification"] = {"message": message}
+        elif exc.detail == "parcelScope":
+            result["clarification"] = {"message": "Die Grundstücksuche ist in diesem Kartenthema nicht verfügbar."}
+        elif exc.detail == "parcelMissing":
+            clarify(result, "Kein passendes Grundstück gefunden. Bitte prüfe Nummer und Grundbuchkreis.")
         elif exc.detail == "ambiguousParcel":
             clarify(result, "Das Grundstück ist nicht eindeutig. Bitte nenne Nummer und Grundbuchkreis.")
         elif exc.detail == "unsupportedParcel":
@@ -1044,6 +1053,7 @@ async def check_actions(request, payload, intents, results, deadline):
         "request": payload.message, "actions": actions,
         "pending": [item.target for item in payload.pending],
         "latest_layers": {i: item.title for i, item in enumerate(payload.last_results, 1)},
+        "objects": {obj.ref: obj.label for obj in payload.objects},
     }, ensure_ascii=False)}]
     choices = {}
     try:
@@ -1076,19 +1086,12 @@ def continued_args(prior, intent):
         for key in ("dataset_id", "id"):
             if key not in new:
                 args.pop(key, None)
-    if "object" in new:
-        for key in ("address", "easting", "northing"):
+    locations = {"object", "address", "easting", "northing"}
+    if prior.goal == "zoom":
+        locations.update(("query", "filters", "scale"))
+    if locations & new.keys():
+        for key in locations - new.keys():
             args.pop(key, None)
-    elif new.keys() & {"address", "easting", "northing"}:
-        args.pop("object", None)
-    if "address" in new:
-        args.pop("easting", None)
-        args.pop("northing", None)
-    elif "easting" in new or "northing" in new:
-        args.pop("address", None)
-        if {"easting", "northing"} <= prior.args.keys():
-            for key in {"easting", "northing"} - new.keys():
-                args.pop(key, None)
     return args
 
 
@@ -1232,8 +1235,6 @@ async def chat(request: Request):
     except (ValueError, RecursionError) as exc:
         raise HTTPException(502, "invalidModelResponse") from exc
     intents = declaration["intents"]
-    request.state.reserve_check = any(item.get("goal") in MUTATIONS and not (item.get("if_match") or item.get("question"))
-                                      for item in intents)
     results = []
     for index, intent in enumerate(intents, 1):
         if (resume := intent.get("resume")) and "question" not in intent:
@@ -1249,6 +1250,10 @@ async def chat(request: Request):
                         else "Die Bedingung ist nicht vollständig geprüft. Keine Kartenänderung.")
                 results.append({"intent": index, "clarification": {"message": note}})
                 continue
+        request.state.reserve_check = any("command" in row and task.get("goal") in MUTATIONS
+                                          for task, row in zip(intents, results)) or any(
+            item.get("goal") in MUTATIONS and not (item.get("if_match") or item.get("question"))
+            for item in intents[index - 1:])
         result = await run_intent(request, payload, index, intent, deadline)
         if condition:
             if "command" in result:
