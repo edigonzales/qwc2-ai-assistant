@@ -149,6 +149,7 @@ class IntentResult(TypedDict):
     proposal: NotRequired[PointCommand | ExtentCommand | LayerCommand]
     objects: NotRequired[list[dict]]
     polygon: NotRequired[str]
+    uses_selection: NotRequired[bool]
     clarification: NotRequired[dict]
     pending_id: NotRequired[str]
     waiting_for: NotRequired[str]
@@ -808,6 +809,7 @@ async def object_result(request, payload, result, intent):
                 x, y = zip(*(point for polygon in polygons for ring in polygon for point in ring))
                 match["bbox"] = [min(x), min(y), max(x), max(y)]
         result["data"] = {"type": "object_results", "candidates": [match]}
+        result["objects"] = [match]
         zoom_command(result, match)
         return
     if not (query := args.get("query")):
@@ -911,8 +913,10 @@ async def feature_result(request, payload, result, intent):
         geometry = checked_geometry(record)
         result["objects"] = [match]
         if geometry["type"] != "Point":
-            result["polygon"] = match["label"]
+            if match["filter"] != parcel_layer:
+                raise HTTPException(409, "unsupportedParcel")
             data = await chat_lookup(request, "query_features", dataset_id=dataset_id, geometry=geometry)
+            result["polygon"] = match["label"]
             result["data"] = {"type": "feature_results", **data}
             return
         if match["filter"] == parcel_layer:
@@ -1247,7 +1251,8 @@ async def chat(request: Request):
             data = results[condition - 1].get("data", {}) if condition < index else {}
             if data.get("type") != "feature_results" or data["partial"] or not data["numberReturned"]:
                 note = ("Kein Treffer. Die Karte bleibt unverändert." if data.get("numberMatched") == 0
-                        else "Die Bedingung ist nicht vollständig geprüft. Keine Kartenänderung.")
+                        else "Keine Kartenänderung. Bitte kläre zuerst die Fachabfrage und stelle die Bedingung "
+                             "danach mit eindeutigen Angaben erneut.")
                 results.append({"intent": index, "clarification": {"message": note}})
                 continue
         request.state.reserve_check = any("command" in row and task.get("goal") in MUTATIONS
@@ -1255,12 +1260,17 @@ async def chat(request: Request):
             item.get("goal") in MUTATIONS and not (item.get("if_match") or item.get("question"))
             for item in intents[index - 1:])
         result = await run_intent(request, payload, index, intent, deadline)
+        args = intent.get("args", {})
+        if payload.active and payload.active in (args.get("object"), args.get("other")):
+            result["uses_selection"] = True
         if condition:
             if "command" in result:
                 result["proposal"] = result.pop("command")
                 result["clarification"] = {"message": "Treffer vorhanden. Bitte bestätige das Einblenden."}
             elif "error" not in result:
                 result = {"intent": index, "clarification": {"message": "Der einzublendende Layer ist nicht eindeutig."}}
+            if results[condition - 1].get("uses_selection"):
+                result["uses_selection"] = True
         results.append(result)
     await check_actions(request, payload, intents, results, deadline)
     limit_layer_results(results)

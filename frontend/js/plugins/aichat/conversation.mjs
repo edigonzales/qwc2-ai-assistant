@@ -13,7 +13,7 @@ export function stopConversation(active, discard = false) {
 }
 
 export async function runConversation({message, selection, history, lastResults, context, pending = [], themeId, executeCommand, signal,
-    diagnostics = createDiagnostics(), checkTheme = () => {}, fetchImpl = fetch, onTurn = () => {}}) {
+    diagnostics = createDiagnostics(), checkTheme = () => {}, selectionCurrent = () => true, fetchImpl = fetch, onTurn = () => {}}) {
     signal?.throwIfAborted();
     const payload = {
         ...(selection ? {selection} : {
@@ -51,7 +51,8 @@ export async function runConversation({message, selection, history, lastResults,
     if (!Array.isArray(json?.results)) throw new Error('invalidModelResponse');
     checkTheme();
 
-    const results = json.results.map(record => ({...record, outcome: null}));
+    const results = json.results.map(record => record.uses_selection && !selectionCurrent() ?
+        {intent: record.intent, error: 'invalidSelection'} : {...record, outcome: null});
     const turn = {results, reply: json.reply, pending: json.pending};
     const interrupted = () => {
         if (!results.some(result => result.outcome)) return;

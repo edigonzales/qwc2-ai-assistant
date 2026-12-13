@@ -44,10 +44,12 @@ liefere eine leere Liste. Keine Antworten, Ergebnisse, erfundenen IDs oder Aktio
 search_layers: thematische Karten finden, query kurzer Katalogbegriff (Singular/Grundform),
 optional alternative für leere Suche. Pro Thema eine Suche.
 search_objects: Orte, Adressen, Grundstücke suchen ohne Navigation.
-zoom: ausdrücklich gewünschte Navigation, entweder easting/northing (LV95) und optional ausdrücklich
-genannter scale oder wie bei search_objects query mit allen Angaben ohne Befehlswörter.
+zoom: Wenn ein Ort oder Grundstück ganz im Kartenbild sichtbar sein soll, ist dies Navigation.
+Verwende dafür zoom mit query. Alternativ easting/northing (LV95) und optional ausdrücklich
+genannter scale. Wie bei search_objects query mit allen Angaben ohne Befehlswörter.
 Adressformat Strasse Hausnummer Ort, Grundstücksformat Nummer Grundbuchkreis Gemeinde.
-Normalisiere Ortsadjektive zum Ortsnamen. filters nur aus object_filters, bei unklarem Typ weglassen.
+Normalisiere Ortsadjektive zum Ortsnamen. object_filters gelten ausschliesslich für filters
+bei search_objects und zoom. Keine dieser IDs als Suchtext verwenden.
 set_layer_visibility: Layer anzeigen (visible=true) oder ausblenden (visible=false).
 remove_layer: ausdrücklich entfernen. get_layer_details: Beschreibung lesen. Für diese drei query
 als Layername oder id nur bei wörtlicher technischer ID. layer_result_number nur bei ausdrücklicher
@@ -61,8 +63,10 @@ get_feature: Flächenmass einer rechtskräftigen Liegenschaft lesen. args.object
 ohne Befehlswörter, z.B. "45 Grenchen". compare_values: Grösse zweier Grundstücke vergleichen,
 genau ein Auftrag mit object und other (beide als "Nummer Ort" oder Referenz).
 Bei implizitem Vergleich des letzten Paares nur pair=true. Bei mehr als zwei möglichen Grundstücken klären. Keine zusätzliche Suche oder Navigation.
-query_features für eine ganze Parzelle: object als "Nummer Ort" oder Referenz, niemals address
-oder Mittelpunkt. Bei einer Bedingung "bei Treffer Ebene einblenden" zuerst query_features,
+query_features nur für Fachauskünfte. Bei einer räumlichen Prüfung einer Parzelle stets
+zwei Angaben in args: object als "Nummer Ort" oder Referenz UND query als gesuchtes Fachthema
+(oder explizite dataset_id). Beispiel {"goal":"query_features","target":"Bauzone Grundstück 45 Grenchen",
+"args":{"object":"45 Grenchen","query":"Bauzone"}}. Keine Flächen durch Punkte ersetzen. Bei einer Bedingung "bei Treffer Ebene einblenden" zuerst query_features,
 danach set_layer_visibility mit if_match als 1-basierter Nummer der Fachabfrage auf Auftragsebene
 (neben goal, nicht in args). Niemals die Bedingung weglassen. Andere Bedingungen nicht ausführen.
 Bei Bezug auf ein Objekt in objects für alle Objektaufträge args.object als "@Nummer" verwenden.
@@ -176,8 +180,8 @@ def address_fields(text):
     return match.groups(default="") if match else None
 
 
-def continued_address(address, saved, target, message):
-    grounded = words(address) <= words(target)
+def continued_address(address, saved, message):
+    grounded = words(address) <= words(message)
     if not saved:
         if not grounded:
             raise ValueError("unspecified address")
@@ -196,7 +200,7 @@ def continued_address(address, saved, target, message):
         else:
             raise ValueError("unspecified address")
         place_words = object_words(place).removeprefix("in ")
-        if contains_phrase(object_words(target), place_words) and contains_phrase(object_words(message), place_words):
+        if contains_phrase(object_words(message), place_words):
             if address_fields(place):
                 # The current text already provides another street and house number.
                 return place, False
@@ -323,6 +327,13 @@ def read_task(intent, chat, resumed):
             raise ValueError("missing intent target")
         target = chat.message
     prior_words = words(prior.target) if prior and goal in OBJECT_GOALS else set()
+    if prior and goal in {"get_feature", "compare_values", "query_features"}:
+        for key in ("object", "other", "address"):
+            prior_words.update(words(prior.args.get(key, "")))
+        if intent.get("change") == "topic":
+            for key in ("address", "object", "easting", "northing"):
+                if key in args and args[key] == prior.args.get(key):
+                    args.pop(key)
     allowed_words = message_words | prior_words
     if not words(target) <= allowed_words:
         if goal in OBJECT_GOALS | {"search_layers"} and args.get("query") and len(chat.message) <= INTENT_TARGET["maxLength"]:
@@ -335,10 +346,18 @@ def read_task(intent, chat, resumed):
         raise ValueError("unspecified layer result number")
     intent["target"] = target
 
-    if goal == "query_features" and "dataset_id" not in args:
-        query = args.get("query", "")
-        if query.count(".") >= 2 and valid(query, CATALOG_ID):
+    query = args.get("query", "")
+    # The full-text filters describe object sources. A technical key is not a catalog search term.
+    if query.count(".") >= 2 and valid(query, CATALOG_ID):
+        if goal == "query_features" and "dataset_id" not in args:
             args["dataset_id"] = args.pop("query")
+        elif goal in LAYER_GOALS and "id" not in args:
+            if query in chat.message:
+                args["id"] = args.pop("query")
+            elif valid(target, SEARCH_TEXT) and words(target) <= message_words:
+                args["query"] = target
+            else:
+                raise ValueError("unspecified layer")
     if ident := args.get("id") or args.get("dataset_id"):
         if ident not in {word.rstrip(".:") for word in re.findall(r"[\w.:-]+", chat.message)}:
             raise ValueError("unspecified layer or dataset ID")
@@ -346,7 +365,7 @@ def read_task(intent, chat, resumed):
         raise ValueError("unspecified coordinates or scale")
     if "address" in args:
         saved = prior.args.get("address") if prior else None
-        address, completed = continued_address(args["address"], saved, target, chat.message)
+        address, completed = continued_address(args["address"], saved, chat.message)
         if not address:
             intent["question"] = "Welche vollständige Adresse meinst du? Nenne Strasse, Hausnummer und Ort."
         else:
@@ -364,12 +383,18 @@ def read_task(intent, chat, resumed):
         obj = args.get(key)
         if not obj:
             continue
+        saved = prior.args.get(key, "") if prior else ""
+        if saved.isdecimal() and not obj.startswith("@") and obj != "active" and not any(c.isdigit() for c in obj):
+            obj = f"{saved} {obj}"
+            if not valid(obj, SEARCH_TEXT):
+                raise ValueError("object too long")
+            args[key] = obj
         if obj == "active":
             obj = chat.active
         if obj and any(row.ref == obj for row in chat.objects):
             args[key] = obj
         elif (not obj or goal == "zoom" or obj.startswith("@") or
-              not words(obj) <= words(re.sub(r"@\d+", "", chat.message))):
+              not words(obj) <= words(re.sub(r"@\d+", "", chat.message + " " + saved))):
             intent["question"] = "Welches Objekt meinst du? Wähle einen Eintrag aus dem Gespräch oder nenne den Ort."
     explicit_refs = set(re.findall(r"@[1-9]\d*", chat.message))
     if goal in {"compare_values", "get_feature", "query_features", "zoom"}:

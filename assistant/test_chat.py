@@ -155,6 +155,43 @@ class ChatTests(unittest.TestCase):
                 else:
                     geo.assert_not_called()
 
+    def test_technical_object_filter_is_not_used_as_a_map_search_term(self):
+        title = "Wasser"
+        response = model(intent("set_layer_visibility", title, args={"query": "ch.so.test.wasser"}))
+        with patch("app.get_geo", side_effect=[layer_search([layer_hit("fixture.w", title)]),
+                   {"fixture.w": [{"name": "fixture.w", "title": title}]}]) as geo:
+            result, = self.send({"message": "Zeige Wasser"}, response).json()["results"]
+            self.assertEqual(geo.call_args_list[0].args[1]["searchtext"], "Karte: Wasser")
+            self.assertEqual(result["command"]["layer"]["id"], "fixture.w")
+
+    def test_parcel_number_and_later_place_form_one_verified_request(self):
+        waiting = {"goal": "get_feature", "target": "Nummer 10", "args": {"object": "10"}}
+        hit = object_hit(parcel_layer, "GB-Nr: 10 - Testort (Liegenschaft)")
+        hit["feature"].update(id_field_name="t_id", feature_id="1")
+        for term in ("Testort", "10 Testort"):
+            with patch("app.object_filters", return_value=[parcel_layer]), patch("app.get_geo", side_effect=[
+                    {"results": [hit], "result_counts": [{"dataproduct_id": parcel_layer, "count": 1}]},
+                    parcel_data(1, 267)]) as geo:
+                body = self.send({"message": "Testort", "pending": [waiting]}, model(
+                    intent("get_feature", term, resume=1, args={"object": term}))).json()
+                self.assertEqual(geo.call_args_list[0].args[1]["searchtext"], "10 Testort")
+                self.assertEqual(body["results"][0]["data"]["values"], [267])
+                self.assertEqual(body["pending"], [])
+
+    def test_topic_only_target_and_repeated_saved_location_are_not_address_changes(self):
+        address = next(iter(PLACES))
+        with patch("app.get_geo", side_effect=feature_geo) as geo:
+            result = self.send({"message": f"Gewässer am {address}"}, model(intent(
+                "query_features", "Gewässer", args={"query": "Gewässer", "address": address})),
+                httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": FEATURE_IDS})]))).json()
+            self.assertEqual(result["pending"][0]["args"]["address"], address)
+            geo.reset_mock()
+            result = self.send({"message": "Stattdessen fixture.other", "pending": result["pending"]},
+                model(intent("query_features", "fixture.other " + address, resume=1, change="topic",
+                             args={"address": address, "dataset_id": "fixture.other"}))).json()
+            self.assertEqual(result["pending"], [])
+            self.assert_feature_call(geo, "fixture.other", PLACES[address])
+
     def test_whole_polygon_and_condition_require_complete_positive_evidence(self):
         message = "Bei Treffern von test.data auf @1 zeige test.layer"
         body = {"message": message, "objects": [parcel_ref(1)]}
@@ -184,6 +221,7 @@ class ChatTests(unittest.TestCase):
             with patch("app.object_filters", return_value=[parcel_layer]), patch("app.get_geo", return_value=parcel) as geo:
                 data, change = self.send(body, model(query, action)).json()["results"]
                 self.assertNotIn("data", data)
+                self.assertNotIn("polygon", data)
                 self.assertNotIn("proposal", change)
                 self.assertEqual(geo.call_count, 1)
 

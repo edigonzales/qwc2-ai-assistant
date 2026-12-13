@@ -54,6 +54,7 @@
     "aichat.mapState",
     "aichat.metadataTruncated",
     "aichat.noAttributes",
+    "aichat.noAreaFeatures",
     "aichat.noFeatures",
     "aichat.noObjects",
     "aichat.noResults",

@@ -220,7 +220,8 @@ export function presentTurn(LocaleUtils, response, turn, followUp = []) {
             add(data.dataset_id + ' · ' + data.field);
         } else if (data?.type === 'feature_results') {
             if (data.numberMatched === 0 && !data.partial) {
-                add(LocaleUtils.tr('aichat.noFeatures', data.dataset_id));
+                add(result.polygon ? LocaleUtils.tr('aichat.noAreaFeatures', data.dataset_id) :
+                    LocaleUtils.tr('aichat.noFeatures', data.dataset_id));
             } else {
                 add(LocaleUtils.tr('aichat.featuresFound', data.numberReturned, data.numberMatched, data.dataset_id));
             }

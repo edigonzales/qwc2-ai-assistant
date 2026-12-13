@@ -457,3 +457,28 @@ test('references outlive the history window, never store geometry and require a 
     assert.deepEqual(objects.find(row => row.ref === '@1'), {ref: '@1', filter: 'parcels', label: 'Parcel 0',
         id_field_name: 't_id', feature_id: '0'});
 });
+
+test('an obsolete selection blocks only dependent results and actions', async() => {
+    const executed = [];
+    const result = await runConversation({...options, selectionCurrent: () => false,
+        fetchImpl: async() => Response.json({results: [
+            {intent: 1, uses_selection: true, command: point},
+            {intent: 2, uses_selection: true, proposal: {type: 'add_layer'}},
+            {intent: 3, command: {type: 'get_visible_layers'}}
+        ]}),
+        executeCommand(command) {
+            executed.push(command.type);
+            return {total: 0};
+        }
+    });
+    assert.deepEqual(executed, ['get_visible_layers']);
+    assert.equal(result.results[0].error, 'invalidSelection');
+    assert.equal(result.results[1].proposal, undefined);
+});
+
+test('an empty polygon query never reports checking a point', () => {
+    const data = {type: 'feature_results', dataset_id: 'test.reserves', features: [], numberMatched: 0, partial: false};
+    const {answer} = presentTurn(locale, {results: [{polygon: 'Testort', data}]}, 1);
+    assert.match(answer, /Keine Treffer.*Fläche/);
+    assert.doesNotMatch(answer, /Punkt/);
+});

@@ -54,7 +54,7 @@ export default function AIChatPlugin() {
     const openLists = pendingLayerLists(pendingIntents.current?.theme === theme ? pendingIntents.current.items : []);
 
     useEffect(() => {
-        setProposals([]);
+        setProposals(previous => previous.filter(result => !result.uses_selection));
         if (selected) {
             setDirectory(previous => rememberObjects(previous, [{
                 filter: selected.dataproduct_id, id_field_name: selected.id_field_name,
@@ -163,15 +163,11 @@ export default function AIChatPlugin() {
                 if (current.current !== turnTheme || current.switching) throw new Error('themeChanged');
             };
             const context = objectContext(directory, selected, message, followUp);
-            let waiting = true;
             await submitConversation(active, controller, {
                 context,
                 message, selection, history, lastResults: results, themeId: turnTheme?.id,
-                executeCommand, diagnostics, pending: followUp, checkTheme: () => {
-                    checkTheme();
-                    if (waiting && selectedObject(store.getState()) !== selected) throw new Error('invalidSelection');
-                    waiting = false;
-                }
+                executeCommand, diagnostics, pending: followUp, checkTheme,
+                selectionCurrent: () => selectedObject(store.getState()) === selected
             }, response => {
                 const {answer, presented, objectRows, nextPending, confirmations, issue} =
                     presentTurn(LocaleUtils, response, turnKey, followUp);
