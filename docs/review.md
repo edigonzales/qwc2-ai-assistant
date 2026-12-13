@@ -537,5 +537,20 @@ Chromium, Firefox und WebKit bestätigten zwei bis fünf sichtbare Zeilen,
 Scrollen ab Zeile sechs, automatischen Umbruch, Schrumpfen und Zurücksetzen
 nach dem Senden bei breitem und schmalem Fenster. In Chromium führte die
 eingefügte sechszeilige Live-Anfrage zu Grundstück 2084 in Solothurn.
-Browser ohne CSS-Unterstützung für `field-sizing` bleiben bei zwei Zeilen
-mit Scrollfunktion. Diese älteren Browser wurden nicht geprüft.
+Die erste Version blieb ohne `field-sizing` bei zwei Zeilen stehen.
+
+### Chat-Eingabe ohne natives `field-sizing`
+
+Basis `2f85a2a0351d0b6b73f1cff5b6a479457dfc036e`, geprüft
+`f6ed0e30a8bbcb0a43be253f53cdedf40a727275`. Unabhängiges Review mit
+OpenCode 2.0.28 und `deepseek/deepseek-flash` ergab **PASS**. Lokal und
+im Review bestanden 47 Node-Tests und die Diff-Prüfung, lokal auch ESLint.
+
+In LibreWolf 149.0.2-2 blieb die Eingabe zuvor bei 39 px. Nach der Korrektur
+ergaben zwei bis fünf automatisch umgebrochene Zeilen 39, 56, 72 und 88 px.
+Die sechste Zeile scrollte bei 88 px. Löschen, Breitenwechsel, erneutes
+Öffnen und die Live-Anfrage zu Grundstück 2084 mit anschliessendem Rückgang
+auf 39 px bestanden. Firefox 162 mit und ohne `field-sizing`, Chromium und
+WebKit bestätigten die Zeilengrenzen. Diese Browserprüfungen liefen separat
+von der Node-Suite. Bei alten Browsern ohne CSS-Einheit `lh` ist die
+Höhenbegrenzung ungeprüft und kann entfallen.
