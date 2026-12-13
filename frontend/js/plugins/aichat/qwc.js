@@ -113,6 +113,7 @@ export function createQwcCommandExecutor(store, signal) {
         layers.checkTheme(signal);
         switch (command.type) {
         case 'add_layer': return layers.addLayer(command.layer, signal);
+        case 'hide_layer': return layers.hideLayer(command.layer, signal);
         case 'remove_layer': return layers.removeLayer(command.layer, signal);
         case 'get_visible_layers': return layers.getVisibleLayers();
         case 'get_map_state': {

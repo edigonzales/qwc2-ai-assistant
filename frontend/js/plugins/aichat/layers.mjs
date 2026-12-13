@@ -49,7 +49,7 @@ export function mapLayers(store, {roles, addThemeSublayer, changeLayerProperty, 
         );
     }
 
-    async function change(entry, add, signal) {
+    async function change(entry, action, signal) {
         checkTheme(signal);
         const name = entry.qwcLayerName;
         let names = new Set([name]);
@@ -63,7 +63,18 @@ export function mapLayers(store, {roles, addThemeSublayer, changeLayerProperty, 
         }
 
         let current = matches(names);
-        if (!add) {
+        if (action === 'hide') {
+            if (!current.length) throw new Error('layerNotOnMap');
+            for (const {layer, path, node} of current) {
+                checkTheme(signal);
+                if (node.visibility !== false) store.dispatch(changeLayerProperty(layer.id, 'visibility', false, path, 'children'));
+            }
+            checkTheme(signal);
+            const remaining = matches(names);
+            if (remaining.length !== current.length || remaining.some(item => item.visible)) throw new Error('mapActionFailed');
+            return {id: entry.id, title: entry.title, hidden: true};
+        }
+        if (action === 'remove') {
             if (!current.length) throw new Error('layerNotOnMap');
             while (current.length) {
                 const {layer, path} = current[0];
@@ -93,8 +104,9 @@ export function mapLayers(store, {roles, addThemeSublayer, changeLayerProperty, 
 
     return {
         checkTheme,
-        addLayer: (entry, signal) => change(entry, true, signal),
-        removeLayer: (entry, signal) => change(entry, false, signal),
+        addLayer: (entry, signal) => change(entry, 'show', signal),
+        hideLayer: (entry, signal) => change(entry, 'hide', signal),
+        removeLayer: (entry, signal) => change(entry, 'remove', signal),
         getVisibleLayers() {
             const seen = new Map();
             for (const {node, visible} of thematicLeaves()) {

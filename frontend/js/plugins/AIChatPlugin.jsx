@@ -46,6 +46,7 @@ export default function AIChatPlugin() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
     const [details, setDetails] = useState(null);
+    const [proposals, setProposals] = useState([]);
     const [notice, setNotice] = useState(null);
     const openLists = pendingLayerLists(pendingIntents.current?.theme === theme ? pendingIntents.current.items : []);
 
@@ -84,6 +85,7 @@ export default function AIChatPlugin() {
                 pendingIntents.current = null;
                 setLayerResults(null);
                 setObjectResults(null);
+                setProposals([]);
                 setObjectNotice(null);
                 setDetails(null);
                 setNotice(null);
@@ -104,6 +106,7 @@ export default function AIChatPlugin() {
         cancel(true);
         pendingIntents.current = null;
         setTurns([]);
+        setProposals([]);
         setLayerResults(null);
         setObjectResults(null);
         setObjectNotice(null);
@@ -134,6 +137,7 @@ export default function AIChatPlugin() {
         setError(null);
         setNotice(null);
         setPending(message);
+        setProposals([]);
         setObjectNotice(null);
         setBusy(true);
         try {
@@ -151,6 +155,9 @@ export default function AIChatPlugin() {
                 const {answer, presented, objectRows, nextPending, confirmations, issue} =
                     presentTurn(LocaleUtils, response, turnKey, followUp);
                 pendingIntents.current = {theme: turnTheme, items: nextPending};
+                if (!controller.signal.aborted) {
+                    setProposals(response.results.filter(result => result.proposal && !result.error));
+                }
                 const turn = {user: message, assistant: answer, key: turnKey};
                 setTurns(previous => [...previous, turn].slice(-limits.historyTurns));
                 if (presented) {
@@ -170,6 +177,26 @@ export default function AIChatPlugin() {
                 setError({code: errorCode(err)});
                 if (!selection) setInput(message);
             }
+        } finally {
+            if (active.current === controller) cancel();
+        }
+    }
+
+    async function confirm(result) {
+        if (active.current || !proposals.includes(result) || theme !== store.getState().theme.current) return;
+        const controller = new AbortController();
+        active.current = controller;
+        setBusy(true);
+        setError(null);
+        setProposals(previous => previous.filter(item => item !== result));
+        try {
+            const execute = createQwcCommandExecutor(store, controller.signal);
+            const outcome = await execute(result.proposal, result.data);
+            controller.signal.throwIfAborted();
+            if (theme !== store.getState().theme.current) throw new Error('themeChanged');
+            setNotice(actionLabel(LocaleUtils, result.proposal.type, outcome));
+        } catch (err) {
+            if (!controller.signal.aborted) setError({code: errorCode(err, 'toolFailed')});
         } finally {
             if (active.current === controller) cancel();
         }
@@ -251,6 +278,7 @@ export default function AIChatPlugin() {
                                     {layer.action || layer.selection ? (
                                         <button className="button" disabled={busy} onClick={() => resultAction(layer, key)} type="button">
                                             {layer.selection ? LocaleUtils.tr('aichat.select') :
+                                                layer.action === 'hide_layer' ? LocaleUtils.tr('aichat.hide') :
                                                 layer.action === 'remove_layer' ? LocaleUtils.tr('aichat.remove') : LocaleUtils.tr('aichat.show')}
                                         </button>
                                     ) : <small>{layer.id}</small>}
@@ -285,6 +313,14 @@ export default function AIChatPlugin() {
                     ))}
                     {results.length > 0 ? resultList(results, 'latest') : null}
                     {openLists.map(list => resultList(list.rows, list.key, list.subject))}
+                    {proposals.map(result => {
+                        const command = result.proposal;
+                        const verb = command.type === 'remove_layer' ? LocaleUtils.tr('aichat.remove') :
+                            command.type === 'hide_layer' ? LocaleUtils.tr('aichat.hide') : LocaleUtils.tr('aichat.show');
+                        const target = command.layer?.title || command.label || command.coordinates.join(' / ');
+                        return (<button className="button aichat-confirm" disabled={busy} key={result.intent}
+                            onClick={() => confirm(result)} type="button">{verb} · {target}</button>);
+                    })}
                     {notice ? <p role="status">{notice}</p> : null}
                     {objectResults && objectResults.theme === theme && objectResults.rows.length > 0 ? (
                         <ul aria-label={LocaleUtils.tr('aichat.objectResults')} className="aichat-results">

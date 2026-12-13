@@ -64,7 +64,8 @@ export async function selectLayer(LocaleUtils, layer, detailsOnly, executeComman
     if (detailsOnly) return {details};
     const outcome = await executeCommand({type: layer.action, layer: details});
     options.signal?.throwIfAborted();
-    if (layer.action === 'remove_layer' ? !outcome?.removed : !outcome?.enabled) throw new Error('mapActionFailed');
+    if (layer.action === 'remove_layer' ? !outcome?.removed :
+        layer.action === 'hide_layer' ? !outcome?.hidden : !outcome?.enabled) throw new Error('mapActionFailed');
     const choice = layer.choice;
     return {
         text: actionLabel(LocaleUtils, layer.action, outcome),

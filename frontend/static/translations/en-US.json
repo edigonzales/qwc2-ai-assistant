@@ -40,6 +40,8 @@
       "featuresFound": "{0} of {1} features from dataset {2}.",
       "found": "Matching layers ({0})",
       "incomplete": "Incomplete result. Matches or details may be missing.",
+      "hide": "Hide",
+      "hidden": "“{0}” was hidden.",
       "layerRemoved": "“{0}” was removed from the map.",
       "layerShown": "“{0}” is enabled on the map ({1} of {2} layers).",
       "loading": "Working …",

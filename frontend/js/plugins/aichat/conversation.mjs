@@ -75,6 +75,7 @@ export async function runConversation({message, selection, history, lastResults,
                     signal?.throwIfAborted();
                     checkTheme();
                     if (!outcome || (command.type === 'add_layer' && !outcome.enabled) ||
+                        (command.type === 'hide_layer' && outcome.hidden !== true) ||
                         (command.type === 'remove_layer' && outcome.removed !== true)) {
                         throw new Error('mapActionFailed');
                     }

@@ -40,6 +40,8 @@
     "aichat.featuresFound",
     "aichat.found",
     "aichat.incomplete",
+    "aichat.hidden",
+    "aichat.hide",
     "aichat.layerRemoved",
     "aichat.layerShown",
     "aichat.loading",

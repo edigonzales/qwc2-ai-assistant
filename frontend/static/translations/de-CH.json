@@ -40,6 +40,8 @@
       "featuresFound": "{0} von {1} Objekten aus dem Datensatz {2}.",
       "found": "{0} Layer gefunden.",
       "incomplete": "Ergebnis unvollständig. Treffer oder Angaben können fehlen.",
+      "hide": "Ausblenden",
+      "hidden": "«{0}» wurde ausgeblendet.",
       "layerRemoved": "«{0}» wurde von der Karte entfernt.",
       "layerShown": "«{0}» ist in der Karte aktiv ({1} von {2} Ebenen).",
       "loading": "Wird verarbeitet …",

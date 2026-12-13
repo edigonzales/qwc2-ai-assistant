@@ -51,6 +51,8 @@ export function actionLabel(LocaleUtils, name, data, compact = false) {
         if (!data.enabled) return LocaleUtils.tr('aichat.error.mapAction');
         return data.changed === false ? LocaleUtils.tr('aichat.alreadyActive', data.title, data.enabled, data.total) :
             LocaleUtils.tr('aichat.layerShown', data.title, data.enabled, data.total);
+    case 'hide_layer': return data.hidden === true ? LocaleUtils.tr('aichat.hidden', data.title) :
+        LocaleUtils.tr('aichat.error.mapAction');
     case 'remove_layer': return data.removed === true ? LocaleUtils.tr('aichat.layerRemoved', data.title) :
         LocaleUtils.tr('aichat.error.mapAction');
     case 'zoom_to_extent':
@@ -129,13 +131,14 @@ function fitAnswer(LocaleUtils, lines) {
 }
 
 export function pendingLayerLists(pending) {
-    return pending.filter(item => item.list_id).map(({id, list_id: listId, goal, target, candidates}) => ({
+    return pending.filter(item => item.list_id).map(({id, list_id: listId, goal, target, candidates, args}) => ({
         key: listId,
         subject: target,
         rows: candidates.map(layer => ({
             ...layer,
-            action: goal === 'remove_layer' ? goal : goal === 'query_features' ? null : 'add_layer',
-            choice: ['add_layer', 'remove_layer'].includes(goal) ? {id} : null,
+            action: goal === 'remove_layer' ? goal : goal === 'query_features' ? null :
+                args?.visible === false ? 'hide_layer' : 'add_layer',
+            choice: ['add_layer', 'set_layer_visibility', 'remove_layer'].includes(goal) ? {id} : null,
             selection: goal === 'query_features' ? {list_id: listId, candidate_id: layer.id} : null
         }))
     }));
@@ -195,7 +198,7 @@ export function presentTurn(LocaleUtils, response, turn, followUp = []) {
             if (data.count) add(LocaleUtils.tr('aichat.found', data.count));
             else if (data.partial === false) add(LocaleUtils.tr('aichat.noResults'));
         } else if (data?.type === 'object_results') {
-            objectRows = [...(objectRows || []), ...data.candidates.map(row => ({...row, intent, subject, pendingId: result.pending_id}))];
+            if (!result.proposal) objectRows = [...(objectRows || []), ...data.candidates.map(row => ({...row, intent, subject, pendingId: result.pending_id}))];
             if (!command) {
                 if (data.candidates.length) add(LocaleUtils.tr('aichat.objectsFound', data.candidates.length));
                 else if (data.partial === false) add(LocaleUtils.tr('aichat.noObjects'));

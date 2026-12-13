@@ -70,6 +70,7 @@ function fixture(sublayers, restore) {
                     node = node.sublayers[index];
                     node.visibility = true;
                 }
+                node.visibility = action.value;
             }
             if (action.type === 'remove') {
                 for (const index of path.slice(0, -1)) node = node.sublayers[index];
@@ -97,6 +98,16 @@ test('parent visibility, reactivation and repeated add use current QWC paths', a
     assert.equal((await map.addLayer(layer)).changed, false);
     assert.equal(h.actions.length, 1);
     assert.deepEqual(map.getVisibleLayers().layers, [{qwcLayerName: 'leaf', title: 'leaf'}]);
+});
+
+test('hiding keeps the layer and leaves its visible sibling alone', async() => {
+    const h = fixture([{name: 'leaf'}, {name: 'other'}]);
+    const map = h.map();
+    assert.equal((await map.hideLayer(layer)).hidden, true);
+    assert.equal(h.actions[0].direction, 'children');
+    assert.equal(h.state.layers.flat[0].sublayers.length, 2);
+    assert.equal(map.getVisibleLayers().layers[0].title, 'other');
+    assert.equal((await map.addLayer(layer)).changed, true);
 });
 
 test('groups restore only missing leaves, including external WMS, then remove by current path', async() => {

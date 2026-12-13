@@ -40,7 +40,7 @@ def model(*intents, reply=None):
     arguments = {"intents": list(intents)}
     if reply is not None:
         arguments["reply"] = reply
-    return httpx.Response(200, json=completion(calls=[call("declare_intents", arguments)]))
+    return httpx.Response(200, json=completion(calls=[call("declare_tasks", arguments)]))
 
 
 def completion(content=None, calls=None):
@@ -95,6 +95,12 @@ class ChatTests(unittest.TestCase):
         def respond(req):
             self.assertEqual(req.url.path, "/chat/completions")
             self.requests.append(json.loads(req.content))
+            if self.requests[-1]["tools"][0]["function"]["name"] == "verify_actions":
+                actions = json.loads(self.requests[-1]["messages"][1]["content"])["actions"]
+                choices = getattr(self, "decisions", ["approve"] * len(actions))
+                if choices is None:
+                    return httpx.Response(503)
+                return httpx.Response(200, json=completion(calls=[call("verify_actions", {"decisions": choices})]))
             response = next(responses)
             if isinstance(response, Exception):
                 raise response
@@ -349,7 +355,7 @@ class ChatTests(unittest.TestCase):
             for text, declaration in [
                 ("Welcher Massstab ist eingestellt?", model(intent("get_map_state"))),
                 ("Was ist ein Layer?", model(reply="Eine thematische Kartenebene.")),
-                ("Suche Karten zu Wasser", model(intent("present_layer_results", "Wasser", args={"query": "Wasser"}))),
+                ("Suche Karten zu Wasser", model(intent("search_layers", "Wasser", args={"query": "Wasser"}))),
                 *[("Guten Tag", model(reply="Guten Tag!")) for _ in range(4)],
             ]:
                 extra = [httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": FEATURE_IDS})]))]
@@ -401,7 +407,7 @@ class ChatTests(unittest.TestCase):
             subject = "Gewässerschutz " + address
             ranking = httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": FEATURE_IDS})]))
             opened = self.send({"message": layer + " und " + subject}, model(
-                intent("add_layer", layer, args={"id": layer}),
+                intent("set_layer_visibility", layer, args={"id": layer}),
                 intent("query_features", subject, args={"query": "Gewässerschutz", "address": address})), ranking).json()
             self.assertEqual(opened["results"][0]["command"]["type"], "add_layer")
             pending, = opened["pending"]
@@ -569,16 +575,18 @@ class ChatTests(unittest.TestCase):
 
     def test_general_reply_uses_one_model_call_and_only_intent_declaration(self):
         response = self.send({"message": "Guten Tag"}, model(reply="Hallo."))
-        self.assertEqual((response.status_code, response.json()), (200, {"results": [], "pending": [], "reply": "Hallo."}))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["reply"].startswith("Ich kann"))
+        self.assertNotIn("Hallo.", response.text)
         request, = self.requests
-        self.assertEqual([entry["function"]["name"] for entry in request["tools"]], ["declare_intents"])
+        self.assertEqual([entry["function"]["name"] for entry in request["tools"]], ["declare_tasks"])
         self.assertEqual(request["tool_choice"], "required")
         system, user = request["messages"]
         self.assertEqual(system["role"], "system")
         self.assertEqual(user, {"role": "user", "content": "Guten Tag"})
         self.assertFalse(request["stream"])
 
-    def test_address_navigation_uses_one_model_call_and_verified_geo_coordinates(self):
+    def test_address_navigation_uses_independent_check_and_verified_geo_coordinates(self):
         label = "Langendorfstrasse 19b, 4500 Solothurn (Adresse)"
         point = [2605899, 1229278]
         body = {"results": [object_hit(address_layer, label, point + point)],
@@ -587,7 +595,7 @@ class ChatTests(unittest.TestCase):
         with (patch("app.object_filters", return_value=list(object_filters)) as filters,
               patch("app.get_geo", return_value=body) as geo):
             response = self.send({"message": message, "theme_id": "test"}, model(
-                intent("zoom_to_result", "Solothurn zur Langendorfstrasse 19b",
+                intent("zoom", "Solothurn zur Langendorfstrasse 19b",
                        args={"query": "Langendorfstrasse 19b Solothurn", "filters": [address_layer]})
             ))
         self.assertEqual(response.status_code, 200)
@@ -600,7 +608,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(command["crs"], "EPSG:2056")
         self.assertEqual(command["target_scale"], 1000)
         self.assertIn("Langendorfstrasse 19b", command["label"])
-        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(len(self.requests), 2)
         self.assertEqual(filters.call_args.args, ("test",))
         self.assertEqual(geo.call_args.args[0], "/api/search/v2/")
         self.assertEqual(geo.call_args.args[1]["searchtext"], "langendorfstrasse 19b solothurn")
@@ -613,7 +621,7 @@ class ChatTests(unittest.TestCase):
             "last_results": [{"id": "water.one", "title": "Fluss"}, {"id": "water.two", "title": "See"}],
         }
         with patch("app.get_geo", return_value={"water.two": [{"name": "water.two", "title": "Amtlicher See"}]}) as geo:
-            response = self.send(payload, model(intent("add_layer", "Nummer 2", layer_result_number=2)))
+            response = self.send(payload, model(intent("set_layer_visibility", "Nummer 2", layer_result_number=2)))
         self.assertEqual(response.status_code, 200)
         result, = response.json()["results"]
         self.assertEqual(result["command"]["type"], "add_layer")
@@ -628,7 +636,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(context["latest_layers"], [{"number": 1, "title": "Fluss"}, {"number": 2, "title": "See"}])
 
         with patch("app.get_geo", return_value={}) as geo:
-            response = self.send(payload, model(intent("add_layer", "Nummer 2", layer_result_number=2)))
+            response = self.send(payload, model(intent("set_layer_visibility", "Nummer 2", layer_result_number=2)))
         self.assertEqual(response.status_code, 200)
         result, = response.json()["results"]
         self.assertNotIn("command", result)
@@ -637,12 +645,12 @@ class ChatTests(unittest.TestCase):
     def test_layer_clarification_cannot_resume_an_unstated_list_number(self):
         payload = {
             "last_results": [{"id": "water.one", "title": "Fluss"}, {"id": "water.two", "title": "See"}],
-            "pending": [{"goal": "add_layer", "target": "Wasser"}],
+            "pending": [{"goal": "set_layer_visibility", "target": "Wasser"}],
         }
         for message in ["Ja", "Ja, und entferne Treffer 2"]:
             with self.subTest(message=message), patch("app.get_geo") as geo:
                 response = self.send({**payload, "message": message},
-                                     model(intent("add_layer", "Ja", layer_result_number=2, resume=1)))
+                                     model(intent("set_layer_visibility", "Ja", layer_result_number=2, resume=1)))
             self.assertEqual((response.status_code, response.json()), (502, {"detail": "invalidModelResponse"}))
             geo.assert_not_called()
 
@@ -651,8 +659,8 @@ class ChatTests(unittest.TestCase):
         extent = [2607600, 1228517, 2607700, 1228518]
         layer = "ch.so.afu.altlasten"
         initial = "Lade die Altlasten und gehe zu Grundstück 123 in Messen."
-        shown_layer = intent("add_layer", "Altlasten", args={"query": "Altlasten"})
-        parcel_intent = intent("zoom_to_result", "Grundstück 123 in Messen", args={"query": "123 Messen"})
+        shown_layer = intent("set_layer_visibility", "Altlasten", args={"query": "Altlasten"})
+        parcel_intent = intent("zoom", "Grundstück 123 in Messen", args={"query": "123 Messen"})
         hits = [object_hit(parcel, "GB-Nr: 123 - Messen (Liegenschaft)", extent),
                 object_hit(parcel, "GB-Nr: 123 - Brunnenthal [Messen] (Liegenschaft)", extent)]
 
@@ -674,14 +682,14 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(added["command"]["type"], "add_layer")
             self.assertNotIn("command", waiting)
             pending, = response.json()["pending"]
-            self.assertEqual(pending["goal"], "zoom_to_result")
+            self.assertEqual(pending["goal"], "zoom")
             self.assertEqual(pending["target"], "Grundstück 123 in Messen")
             self.assertEqual(pending["id"], waiting["pending_id"])
             self.assertIn("Brunnenthal", waiting["clarification"]["message"])
             upstream.reset_mock()
 
             response = self.send({"message": "Brunnenthal", "theme_id": "test", "pending": [pending]}, model(
-                intent("zoom_to_result", "Brunnenthal", args={"query": "123 Brunnenthal Messen"}, resume=1)
+                intent("zoom", "Brunnenthal", args={"query": "123 Brunnenthal Messen"}, resume=1)
             ))
             self.assertEqual(response.status_code, 200)
             resumed, = response.json()["results"]
@@ -695,20 +703,20 @@ class ChatTests(unittest.TestCase):
 
             upstream.reset_mock()
             body = self.send({"message": "Brunnenthal", "theme_id": "test", "pending": [pending]}, model(
-                intent("zoom_to_result", "Brunnenthal", args={"query": "123 Messen"}, resume=1)
+                intent("zoom", "Brunnenthal", args={"query": "123 Messen"}, resume=1)
             )).json()
             self.assertEqual(body["results"][0]["command"]["bbox"], extent)
             self.assertEqual(upstream.call_args.args[1]["searchtext"], "123 Messen Brunnenthal")
-        self.assertEqual(len(self.requests), 3)
+        self.assertEqual(len(self.requests), 6)
 
     def test_failed_resumed_lookup_keeps_pending_and_independent_map_read(self):
-        pending = {"goal": "zoom_to_result", "target": "Grundstück 123 in Messen", "query": "123 Messen"}
+        pending = {"goal": "zoom", "target": "Grundstück 123 in Messen", "query": "123 Messen"}
         payload = {"message": "Brunnenthal. Wo ist die Karte zentriert?", "theme_id": "test", "pending": [pending]}
         for target, query in [("Brunnenthal", "123 Brunnenthal Messen"), (pending["target"], pending["query"])]:
             with (self.subTest(target=target), patch("app.object_filters", return_value=[object_filters[3]]),
                   patch("app.get_geo", side_effect=HTTPException(502, "locationUnavailable")) as geo):
                 response = self.send(payload, model(
-                    intent("zoom_to_result", target, args={"query": query}, resume=1),
+                    intent("zoom", target, args={"query": query}, resume=1),
                     intent("get_map_state"),
                 ))
             self.assertEqual(geo.call_args.args[1]["searchtext"], query)
@@ -725,13 +733,13 @@ class ChatTests(unittest.TestCase):
         payload = {
             "message": "Nummer 1. Gehe zum Punkt und zeige die Karte.",
             "last_results": [{"id": "water.one", "title": "Fluss"}],
-            "pending": [{"goal": "add_layer", "target": f"Layer {i}"} for i in range(MAX_INTENTS)],
+            "pending": [{"goal": "set_layer_visibility", "target": f"Layer {i}"} for i in range(MAX_INTENTS)],
         }
         with patch("app.get_geo", return_value={"water.one": [{"name": "water.one", "title": "Fluss"}]}):
             response = self.send(payload, model(
-                intent("add_layer", "Nummer 1", layer_result_number=1, resume=1),
-                intent("zoom_to_lv95", "Punkt"),
-                intent("add_layer", "Karte"),
+                intent("set_layer_visibility", "Nummer 1", layer_result_number=1, resume=1),
+                intent("zoom", "Punkt"),
+                intent("set_layer_visibility", "Karte"),
             ))
         self.assertEqual(response.status_code, 200)
         body = response.json()
@@ -746,11 +754,11 @@ class ChatTests(unittest.TestCase):
         body = {"results": [object_hit(address_layer, label, point + point)],
                 "result_counts": [{"dataproduct_id": address_layer, "count": 1, "filterword": "Adresse"}]}
         payload = {"message": address, "theme_id": "test",
-                   "pending": [{"goal": "zoom_to_result", "target": "zur Adresse"}]}
+                   "pending": [{"goal": "zoom", "target": "zur Adresse"}]}
         with (patch("app.object_filters", return_value=[address_layer]),
               patch("app.get_geo", return_value=body) as geo):
             response = self.send(payload, model(
-                intent("zoom_to_result", address, args={"query": address}, resume=1)
+                intent("zoom", address, args={"query": address}, resume=1)
             ))
         self.assertEqual(response.status_code, 200)
         result, = response.json()["results"]
@@ -784,7 +792,7 @@ class ChatTests(unittest.TestCase):
                         "result_counts": [{"dataproduct_id": address_layer, "count": count}]}
                 with patch("app.object_filters", return_value=[address_layer]), patch("app.get_geo", return_value=body):
                     response = self.send({"message": "Gehe zur Langendorfstrasse 19b in Solothurn."}, model(
-                        intent("zoom_to_result", "Langendorfstrasse 19b in Solothurn",
+                        intent("zoom", "Langendorfstrasse 19b in Solothurn",
                                args={"query": "Langendorfstrasse 19b Solothurn"})
                     ))
                 self.assertEqual(response.status_code, 200)
@@ -899,14 +907,27 @@ class ChatTests(unittest.TestCase):
             else:
                 self.assertEqual(response.json()["features"], [])
                 self.assertFalse(response.json()["partial"])
-        response = self.api.post("/api/v1/geo", json={"name": "add_layer", "args": {"id": "ch.so.test"}})
+        response = self.api.post("/api/v1/geo", json={"name": "set_layer_visibility", "args": {"id": "ch.so.test"}})
         self.assertEqual((response.status_code, response.json()), (400, {"detail": "invalidTool"}))
+
+    def test_invalid_sibling_and_action_check_cannot_cause_a_zoom(self):
+        args = {"easting": 2605899, "northing": 1229278}
+        text = "2605899 1229278"
+        for self.decisions in (None, [], ["deny"], ["confirm"]):
+            response = self.send({"message": text}, model(
+                intent("zoom", text, args=args), intent("remove_layer", text, args={"id": "made.up"}),
+                intent("get_map_state")))
+            zoom, invalid, state = response.json()["results"]
+            self.assertNotIn("command", zoom)
+            self.assertEqual("proposal" in zoom, self.decisions != ["deny"])
+            self.assertIn("clarification", invalid)
+            self.assertEqual(state["command"]["type"], "get_map_state")
 
     def test_direct_lv95_zoom_validates_numeric_bounds_and_scale(self):
         args = {"easting": 2605899, "northing": 1229278, "scale": 1000}
         target = "2605899 1229278 bei 1:1000"
         message = f"Gehe zu LV95 {target}"
-        response = self.send({"message": message}, model(intent("zoom_to_lv95", target, args=args)))
+        response = self.send({"message": message}, model(intent("zoom", target, args=args)))
         self.assertEqual(response.status_code, 200)
         result, = response.json()["results"]
         command = result["command"]
@@ -917,15 +938,15 @@ class ChatTests(unittest.TestCase):
         for invalid in [{"easting": True}, {"northing": 1300001}, {"scale": 0}, {"easting": 2605900}]:
             with self.subTest(invalid=invalid):
                 response = self.send({"message": message},
-                                     model(intent("zoom_to_lv95", target, args={**args, **invalid})))
+                                     model(intent("zoom", target, args={**args, **invalid})))
                 self.assertEqual((response.status_code, response.json()), (502, {"detail": "invalidModelResponse"}))
 
     def test_provider_cannot_emit_commands_or_fabricate_geo_evidence(self):
         invalid_responses = [
             httpx.Response(200, json=completion(calls=[call("zoom_to_point", {"coordinates": [2605899, 1229278]})])),
-            model(intent("zoom_to_result", "Passwang", args={"query": "Passwang", "result_ref": "a" * 32})),
-            model(intent("add_layer", "Passwang", args={"id": "../other"})),
-            model(intent("add_layer", "Passwang", args={"id": "ch.so.fabricated"})),
+            model(intent("zoom", "Passwang", args={"query": "Passwang", "result_ref": "a" * 32})),
+            model(intent("set_layer_visibility", "Passwang", args={"id": "../other"})),
+            model(intent("set_layer_visibility", "Passwang", args={"id": "ch.so.fabricated"})),
             model(intent("search_objects", "Passwang", args={"query": 2084})),
         ]
         with patch("app.get_geo") as geo:
@@ -935,7 +956,7 @@ class ChatTests(unittest.TestCase):
         geo.assert_not_called()
 
     def test_malformed_provider_response_returns_a_stable_error(self):
-        declaration = call("declare_intents", {"intents": [], "reply": "Hallo."})
+        declaration = call("declare_tasks", {"intents": [], "reply": "Hallo."})
         for payload in [
             completion(content=[{"type": "text", "text": "unexpected"}]),
             completion(calls=declaration),
@@ -946,7 +967,7 @@ class ChatTests(unittest.TestCase):
             self.assertEqual((response.status_code, response.json()), (502, {"detail": "invalidModelResponse"}))
 
     def test_failed_geo_lookup_reports_service_error_and_preserves_next_intent(self):
-        declared = model(intent("present_layer_results", "Wasser", args={"query": "Wasser"}),
+        declared = model(intent("search_layers", "Wasser", args={"query": "Wasser"}),
                          intent("get_map_state"))
         with patch("app.get_geo", side_effect=HTTPException(502, "catalogUnavailable")):
             response = self.send({"message": "Suche Karten zum Thema Wasser und zeig meinen Kartenstatus."}, declared)
@@ -979,7 +1000,7 @@ class ChatTests(unittest.TestCase):
     def test_usage_counts_declaration_and_ranking_separately(self):
         responses = []
         for name, args, n in [
-            ("declare_intents", {"intents": [intent("present_layer_results", "See", args={"query": "See"})]}, 12),
+            ("declare_tasks", {"intents": [intent("search_layers", "See", args={"query": "See"})]}, 12),
             ("select_layers", {"ids": ["water.one"]}, 7)
         ]:
             body = completion(calls=[call(name, args)])
@@ -991,13 +1012,13 @@ class ChatTests(unittest.TestCase):
             self.send({"message": "See"}, *responses)
         event = json.loads(output.getvalue())
         self.assertEqual(event["usage"], {"prompt_tokens": 19, "completion_tokens": 6, "reported_calls": 2})
-        self.assertEqual([step["tool"] for step in event["steps"]], ["declare_intents", "select_layers"])
+        self.assertEqual([step["tool"] for step in event["steps"]], ["declare_tasks", "select_layers"])
         self.assertEqual([step["prompt_tokens"] for step in event["steps"]], [12, 7])
         self.assertTrue(all(step["duration_ms"] >= 0 for step in event["steps"]))
 
     def test_layer_ranking_can_only_return_ids_from_this_search(self):
         candidates = [layer_hit("water.one", "Fluss"), layer_hit("water.two", "See")]
-        declaration = intent("present_layer_results", "Wasser", args={"query": "Wasser"})
+        declaration = intent("search_layers", "Wasser", args={"query": "Wasser"})
         payload = {"message": "Suche Karten zu Wasser"}
         for ids in [["water.two", "water.one"], ["water.invented"]]:
             with self.subTest(ids=ids), patch("app.get_geo", return_value=layer_search(candidates)):
@@ -1024,7 +1045,7 @@ class ChatTests(unittest.TestCase):
         async def geo(path, params, *errors):
             return layer_search([layer_hit(id, id) for id in ids[params["searchtext"].removeprefix("Karte: ")]])
 
-        declaration = model(*(intent("present_layer_results", topic, args={"query": topic}) for topic in topics))
+        declaration = model(*(intent("search_layers", topic, args={"query": topic}) for topic in topics))
         rankings = [httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": ids[topic]})]))
                     for topic in topics]
         with patch("app.get_geo", side_effect=geo):
@@ -1037,7 +1058,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(lists[1][0], "grundwasser.0")
 
     def test_related_search_term_still_requires_relevance_to_primary_topic(self):
-        intent_call = intent("present_layer_results", "Hochwassergefahr",
+        intent_call = intent("search_layers", "Hochwassergefahr",
                              args={"query": "Hochwasser", "alternative": "Fliesstiefen"})
         ranking = httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": []})]))
         catalog = [layer_search([]), layer_search([layer_hit("fixture.unrelated", "Anderes Thema")])]
@@ -1101,7 +1122,7 @@ class ChatTests(unittest.TestCase):
                 self.assertEqual(direct.json()["status"], "resolved" if resolved else "ambiguous")
                 target = f"test.data {query}"
                 navigation, features = self.send({"message": target}, model(
-                    intent("zoom_to_result", query, args={"query": query}),
+                    intent("zoom", query, args={"query": query}),
                     intent("query_features", target, args={"dataset_id": "test.data", "address": query})
                 )).json()["results"]
                 self.assertEqual(geo.call_count, 4 if resolved else 3)
@@ -1120,7 +1141,7 @@ class ChatTests(unittest.TestCase):
         body = {"results": [hit], "result_counts": [{"dataproduct_id": address_layer, "count": 1}]}
         with patch("app.object_filters", return_value=[address_layer]), patch("app.get_geo", return_value=body):
             result, = self.send({"message": address}, model(
-                intent("zoom_to_result", address, args={"query": address}))).json()["results"]
+                intent("zoom", address, args={"query": address}))).json()["results"]
             self.assertTrue(result["data"]["partial"])
             self.assertTrue(result["data"]["candidates"][0]["label"].endswith("…"))
             self.assertNotIn("command", result)
@@ -1143,12 +1164,12 @@ class ChatTests(unittest.TestCase):
         layers = [layer_hit("test.a", "Abwasser"), layer_hit("test.b", "Trinkwasser")]
         ranking = httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": ["test.b"]})]))
         for goal, query, rows, ranked in [
-            ("add_layer", "Wasser", layers, [ranking]),
+            ("set_layer_visibility", "Wasser", layers, [ranking]),
             ("remove_layer", "Wasser", layers[:1], []),
             ("remove_layer", "Abwasser", layers, [httpx.ReadTimeout("fixture")]),
             ("query_features", "Abwasser", layers, [httpx.Response(200, json={})]),
             ("query_features", "Wasser", layers, [ranking]),
-            ("add_layer", "Abwasser", [layers[0], layer_hit("test.b", "Abwasser")], [ranking]),
+            ("set_layer_visibility", "Abwasser", [layers[0], layer_hit("test.b", "Abwasser")], [ranking]),
         ]:
             with self.subTest(goal=goal, query=query), patch("app.get_geo", return_value=layer_search(rows)) as geo:
                 self.requests.clear()
@@ -1165,7 +1186,7 @@ class ChatTests(unittest.TestCase):
 
     def test_exact_layer_requires_a_unique_full_title_or_verbatim_id(self):
         with patch("app.get_geo") as geo:
-            forged = self.send({"message": "Lade test a"}, model(intent("add_layer", "test.a", args={"id": "test.a"})))
+            forged = self.send({"message": "Lade test a"}, model(intent("set_layer_visibility", "test.a", args={"id": "test.a"})))
             self.assertEqual(forged.json()["detail"], "invalidModelResponse")
             geo.assert_not_called()
         rows = [layer_hit("test.a", "Wasser"), layer_hit("test.b", "Trinkwasser")]
@@ -1174,7 +1195,7 @@ class ChatTests(unittest.TestCase):
         node = {"test.a": [{"name": "test.a", "title": "Wasser"}]}
         with patch("app.get_geo", side_effect=[catalog, node]):
             result, = self.send({"message": "Lade Layer Wasser"},
-                                model(intent("add_layer", "Layer Wasser", args={"query": "Wasser"})),
+                                model(intent("set_layer_visibility", "Layer Wasser", args={"query": "Wasser"})),
                                 httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": ["test.b"]})]))
                                 ).json()["results"]
             self.assertEqual(result["command"]["layer"]["id"], "test.a")
@@ -1185,7 +1206,7 @@ class ChatTests(unittest.TestCase):
                      {"results": rows, "result_counts": [{"dataproduct_id": "foreground", "count": -1}]}):
             with self.subTest(body=body), patch("app.get_geo", side_effect=[body]):
                 result, = self.send({"message": "Lade Wasser"},
-                                    model(intent("add_layer", "Wasser", args={"query": "Wasser"}))).json()["results"]
+                                    model(intent("set_layer_visibility", "Wasser", args={"query": "Wasser"}))).json()["results"]
                 self.assertTrue(result["data"]["partial"])
                 self.assertNotIn("command", result)
 
