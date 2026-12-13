@@ -554,3 +554,31 @@ auf 39 px bestanden. Firefox 162 mit und ohne `field-sizing`, Chromium und
 WebKit bestätigten die Zeilengrenzen. Diese Browserprüfungen liefen separat
 von der Node-Suite. Bei alten Browsern ohne CSS-Einheit `lh` ist die
 Höhenbegrenzung ungeprüft und kann entfallen.
+
+### Architekturaudit der KI-Integration · 13.12.2026
+
+[Bericht](architecture-audit.md) und [Fragenkatalog](architecture-audit-cases.md)
+auf Produktbasis `31effaeeebcc9835f65cd8a9fccdf2db6d2b2c3c`. Keine Produktänderung.
+
+OpenCode 2.0.28 mit `deepseek/deepseek-flash` über die direkte DeepSeek API,
+jeweils frischer isolierter Klon und Standalone-Sitzung. Das unabhängige
+Review von `20aaafc94552fdda056c04d2074b1d2d411f28a1` ergab **PASS**.
+Sechs Hinweise betrafen den Zeitpunkt der Festlegung, Zählerherkunft,
+Dienstbelege, Fachthema und Kartenthema, Fallbezeichnungen und Bewertung.
+Die gezielte Nachprüfung von `2a93fc6564271375652994e5555117ad7e941e11`
+gegen den Erstcommit ergab **PASS**. Alle sechs Punkte sind geklärt.
+Die Nachprüfung bestätigte 36 Fallzeilen und unveränderte Messwerte.
+Die Zeit der Festlegung ist lokal protokolliert. Eine verblindete
+Zweitbewertung und erneute Live-Ausführung durch den Reviewer gab es nicht.
+Die exakte Adressprüfung war bereits in `0e5ef06` angelegt. P1 vereinheitlichte
+die Auswertung für Navigation und Fachfragen.
+
+Lokal bestanden 50 Python-Tests ohne Modellzugangsdaten, 47 Node-Tests und
+der Produktionsbuild mit drei bekannten Webpack-Grössenwarnungen. Chromium
+prüfte 30 Szenarien und sechs Wiederholungen mit QWC2, Infomaniak
+`Qwen/Qwen3.8-27B-FP8` und geo.so.ch. 44 Nachrichten, 57 Modell- und
+49 Geo-Werkzeugaufrufe. Die 18/20 vergleichbaren Einzelaufgaben und 2/4
+vollständigen Dialoge beziehen sich auf die Erstläufe. Die Stichprobe
+umfasst ein Modell und ein Kartenthema. Bei 13 Nachrichten mit Ranking
+fehlen die Tokenzahlen der ersten Inferenz. Java und Architekturvarianten
+wurden nicht live verglichen.
