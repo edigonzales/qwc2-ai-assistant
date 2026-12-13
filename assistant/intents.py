@@ -164,7 +164,7 @@ def number_in_target(number, target):
 
 
 def list_numbers(source):
-    # Bare numbers are accepted only as a standalone answer. Addresses and object keys also contain numbers.
+    # An unlabelled number must lead the answer. Addresses and object keys also contain numbers.
     text = object_words(source)
     digits = re.findall(r"\b(?:nr|nummer|treffer|kandidat|number)\s+(\d{1,2})\b", text)
     if first := re.match(r"^\s*(\d{1,2})(?:[.!?]?\s*$|\s+(?:für|for|bei|bitte)\b)", source, re.I):
@@ -265,7 +265,13 @@ def read_task(intent, chat, resumed, multiple):
             raise ValueError("invalid resumed intent")
         prior = chat.pending[index - 1]
         # Repeated values are not new instructions or evidence for another task.
-        args = intent["args"] = {k: v for k, v in args.items() if v != prior.args.get(k)}
+        replacing = change in {"location", "both"}
+        args = intent["args"] = {k: v for k, v in args.items()
+                                 if v != prior.args.get(k) or (replacing and k in POINT_ARGUMENTS)}
+        if replacing and "address" in args and not address_fields(args["address"]):
+            return {"question": "Welche vollständige Adresse soll ich verwenden?"}
+        if replacing and ("easting" in args) != ("northing" in args):
+            return {"question": "Wie lauten beide LV95-Koordinaten?"}
     elif change:
         raise ValueError("missing resumed intent")
 

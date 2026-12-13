@@ -536,6 +536,21 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(done["pending"], [])
             self.assert_feature_call(geo, ident, PLACES[new_address])
 
+    def test_replacement_keeps_a_full_coordinate_pair_and_cannot_erase_a_saved_street(self):
+        pending = {"goal": "query_features", "target": "Punkt", "waiting_for": "point",
+                   "args": {"dataset_id": FEATURE_IDS[0], "easting": 2607850, "northing": 1228899}}
+        with patch("app.get_geo", side_effect=feature_geo) as geo:
+            result = self.send({"message": "Neu 2607850 1228800", "pending": [pending]}, model(intent(
+                "query_features", change="location", resume=1, args={"easting": 2607850, "northing": 1228800})))
+            self.assertEqual(result.json()["pending"], [])
+            self.assert_feature_call(geo, FEATURE_IDS[0], [2607850, 1228800])
+            geo.reset_mock()
+            pending["args"] = {"dataset_id": FEATURE_IDS[0], "address": "Aareweg 1"}
+            result = self.send({"message": "Testort", "pending": [pending]}, model(intent(
+                "query_features", change="location", resume=1, args={"address": "Testort"})))
+            self.assertEqual(result.json()["pending"][0]["args"], pending["args"])
+            geo.assert_not_called()
+
     def test_feature_continuation_survives_unrelated_turns_without_history(self):
         address = next(iter(PLACES))
         with patch("app.get_geo", side_effect=feature_geo) as geo:
