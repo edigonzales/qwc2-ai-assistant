@@ -820,6 +820,10 @@ async def object_result(request, payload, result, intent):
     zoom_ref = data.get("zoom_ref")
     result["data"] = {"type": "object_results", **{key: value for key, value in data.items() if key != "zoom_ref"}}
     match = next((candidate for candidate in data["candidates"] if candidate["ref"] == zoom_ref), None)
+    if kind := args.get("object_type"):
+        if not match or object_words(kind) != object_words(match["type"]):
+            clarify(result, "Bitte wähle einen Treffer der gewünschten Objektart oder präzisiere das Ziel.")
+            return
     if match and "feature_id" in match:
         result["objects"] = [match]
     if intent["goal"] == "search_objects":
@@ -871,7 +875,7 @@ async def layer_candidates(request, result, intent):
                 data["layers"] = ranked + [layer for layer in layers if layer not in ranked]
     if not search and not data["partial"] and "ranking_error" not in data:
         term = " ".join(query.casefold().split())
-        target = object_words(intent["target"])
+        target = object_words(intent["source"])
         words = object_words(term)
         # A whole catalog title can appear alongside a verb, address or coordinates.
         requested = f" {words} " in f" {target} "
@@ -1093,7 +1097,7 @@ def continued_args(prior, intent):
                 args.pop(key, None)
     locations = {"object", "address", "easting", "northing"}
     if prior.goal == "zoom":
-        locations.update(("query", "filters", "scale"))
+        locations.update(("query", "object_type", "filters", "scale"))
     if locations & new.keys():
         for key in locations - new.keys():
             args.pop(key, None)
@@ -1229,11 +1233,7 @@ async def chat(request: Request):
                     raise HTTPException(409, "invalidSelection")
                 declaration = {"intents": intents}
             else:
-                try:
-                    filters = await object_filters(payload.theme_id)
-                except HTTPException:
-                    filters = []
-                arguments = await call_model(request, classification_messages(payload, filters), DECLARE_TASKS)
+                arguments = await call_model(request, classification_messages(payload), DECLARE_TASKS)
                 declaration = read_intents(arguments, payload)
     except TimeoutError as exc:
         raise HTTPException(504, "chatTimeout") from exc
