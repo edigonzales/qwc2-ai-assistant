@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {useSelector, useStore} from 'react-redux';
 
 import SideBar from 'qwc2/components/SideBar';
@@ -15,6 +15,16 @@ import {selectLayer} from './aichat/tools.mjs';
 
 import './style/AIChat.css';
 
+function fitInput(field) {
+    // Measure wrapped text without a scrollbar. CSS limits the content to two through five lines.
+    field.style.overflowY = 'hidden';
+    field.style.removeProperty('height');
+    const style = getComputedStyle(field);
+    const height = field.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    field.style.setProperty('height', `${height}px`, 'important');
+    field.style.removeProperty('overflow-y');
+}
+
 export default function AIChatPlugin() {
     const store = useStore();
     const locale = useSelector(state => state.locale.current);
@@ -26,6 +36,7 @@ export default function AIChatPlugin() {
     // A confirmed partial turn updates the request snapshot synchronously on cancellation.
     const pendingIntents = useRef(null);
     const [input, setInput] = useState('');
+    const [inputField, setInputField] = useState(null);
     const [turns, setTurns] = useState([]);
     const [layerResults, setLayerResults] = useState(null);
     const results = layerResults?.theme === theme ? layerResults.rows : [];
@@ -37,6 +48,24 @@ export default function AIChatPlugin() {
     const [details, setDetails] = useState(null);
     const [notice, setNotice] = useState(null);
     const openLists = pendingLayerLists(pendingIntents.current?.theme === theme ? pendingIntents.current.items : []);
+
+    useLayoutEffect(() => {
+        if (inputField) fitInput(inputField);
+    }, [inputField, input]);
+
+    useEffect(() => {
+        if (!inputField) return undefined;
+        const container = inputField.parentElement;
+        let width = container.clientWidth;
+        const observer = new ResizeObserver(() => {
+            const nextWidth = container.clientWidth;
+            if (nextWidth === width) return;
+            width = nextWidth;
+            fitInput(inputField);
+        });
+        observer.observe(container);
+        return () => observer.disconnect();
+    }, [inputField]);
 
     const cancel = useCallback((discard = false) => {
         stopConversation(active, discard);
@@ -288,6 +317,7 @@ export default function AIChatPlugin() {
                     <InputContainer>
                         <textarea aria-label={LocaleUtils.tr('aichat.question')} maxLength={limits.messageLength}
                             onChange={event => setInput(event.target.value)} placeholder={LocaleUtils.tr('aichat.question')}
+                            ref={CSS.supports('field-sizing', 'content') ? null : setInputField}
                             role="input" rows={2} value={input} />
                     </InputContainer>
                     <div className="aichat-buttons">
