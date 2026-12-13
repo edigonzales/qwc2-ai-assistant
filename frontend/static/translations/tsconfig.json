@@ -42,6 +42,8 @@
     "aichat.incomplete",
     "aichat.directory",
     "aichat.zoomRef",
+    "aichat.equalArea",
+    "aichat.larger",
     "aichat.hidden",
     "aichat.hide",
     "aichat.layerRemoved",

@@ -36,7 +36,11 @@ export function objectContext(directory, selected, message, pending) {
     const words = text => text.toLowerCase().match(/[\p{L}\d]+/gu) || [];
     const tokens = new Set(words(message.replace(/@\d+/g, '')));
     const recent = directory.slice().reverse();
+    const pair = recent.filter(row => row.filter === 'ch.so.agi.av.grundstuecke.rechtskraeftig')
+        .slice(0, 2).reverse().map(row => row.ref);
     const named = recent.filter(row => words(row.label).some(word => tokens.has(word)));
-    const objects = [...new Set([...recent.filter(row => refs.has(row.ref)), ...named, ...recent])].slice(0, 10);
-    return objects.length ? {objects, active: current?.ref} : {};
+    const objects = [...new Set([...recent.filter(row => refs.has(row.ref)), ...recent.filter(row => pair.includes(row.ref)), ...named, ...recent])].slice(0, 10);
+    const context = objects.length ? {objects, active: current?.ref} : {};
+    if (pair.length === 2 && pair.every(ref => objects.some(row => row.ref === ref))) context.pair = pair;
+    return context;
 }

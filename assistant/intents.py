@@ -15,6 +15,8 @@ GOAL_ARGUMENTS = {
     "set_layer_visibility": ("query", "id", "visible"),
     "remove_layer": ("query", "id"),
     "get_layer_details": ("query", "id"),
+    "get_feature": ("object",),
+    "compare_values": ("object", "other", "pair"),
     "get_map_state": (),
     "get_visible_layers": (),
     "query_features": ("object", "query", "dataset_id", "address", "easting", "northing"),
@@ -55,7 +57,11 @@ query_features: Fachabfrage. query als Thema oder dataset_id nur bei ausdrückli
 technischer ID (z.B. ch.so.amt.name immer als dataset_id, nie als query).
 Bei Ortsbezug und Datensatz stets query_features. Dazu address als Strasse Hausnummer Ort oder easting/northing. Keine Navigation.
 
-Bei Bezug auf ein Objekt in objects für zoom und query_features args.object als "@Nummer" verwenden.
+get_feature: Flächenmass einer rechtskräftigen Liegenschaft lesen. args.object als "Nummer Ort"
+ohne Befehlswörter, z.B. "45 Grenchen". compare_values: Grösse zweier Grundstücke vergleichen,
+genau ein Auftrag mit object und other (beide als "Nummer Ort" oder Referenz).
+Bei implizitem Vergleich des letzten Paares nur pair=true. Keine zusätzliche Suche oder Navigation.
+Bei Bezug auf ein Objekt in objects für alle Objektaufträge args.object als "@Nummer" verwenden.
 Bei "dort", "hier" oder der Markierung verwende object="active" für die aktuelle QWC-Auswahl.
 Keine Adressen aus history kopieren. Ohne Thema zu einem Ort query_features ohne query.
 Bei Fortsetzung einer Fachabfrage mit resume immer change setzen: location für Ortsangabe,
@@ -84,6 +90,8 @@ INTENT_ITEM = object_schema({
         "filters": OBJECT_FILTERS,
         "address": SEARCH_TEXT,
         "object": SEARCH_TEXT,
+        "other": SEARCH_TEXT,
+        "pair": {"type": "boolean"},
         "alternative": SEARCH_TEXT,
         "id": CATALOG_ID,
         "dataset_id": CATALOG_ID,
@@ -328,15 +336,29 @@ def read_task(intent, chat, resumed):
             args["address"] = address
             if completed:
                 intent["address_completion"] = saved
-    if obj := args.get("object"):
+    if args.pop("pair", False):
+        if args or len(chat.pair) != 2:
+            intent["question"] = "Welche beiden Grundstücke möchtest du vergleichen?"
+        else:
+            args.update(object=chat.pair[0], other=chat.pair[1])
+    if args.get("object"):
         if args.keys() & (POINT_ARGUMENTS | ({"query", "filters", "scale"} if goal == "zoom" else set())):
             raise ValueError("conflicting locations")
+    for key in ("object", "other"):
+        obj = args.get(key)
+        if not obj:
+            continue
         if obj == "active":
             obj = chat.active
-        if not obj or not any(row.ref == obj for row in chat.objects):
+        if obj and any(row.ref == obj for row in chat.objects):
+            args[key] = obj
+        elif (not obj or goal == "zoom" or obj.startswith("@") or
+              not words(obj) <= words(re.sub(r"@\d+", "", chat.message))):
             intent["question"] = "Welches Objekt meinst du? Wähle einen Eintrag aus dem Gespräch oder nenne den Ort."
-        else:
-            args["object"] = obj
+    explicit_refs = set(re.findall(r"@[1-9]\d*", chat.message))
+    if explicit_refs and goal in {"compare_values", "get_feature", "query_features", "zoom"} and not (
+            explicit_refs & {args.get("object"), args.get("other")}):
+        intent["question"] = "Bitte präzisiere den Objektverweis."
     if prior and goal == "query_features" and "question" not in intent:
         if "address_completion" in intent and not intent.get("change"):
             intent["question"] = "Welchen Ort meinst du?"

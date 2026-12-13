@@ -82,17 +82,21 @@ class DatasetSelection(Payload):
     candidate_id: str = Field(min_length=1, max_length=CATALOG_ID["maxLength"])
 
 
-class ObjectRef(Payload):
-    ref: str = Field(pattern=r"^@[1-9][0-9]{0,8}$")
-    label: str = Field(min_length=1, max_length=160)
+class ObjectKey(Payload):
     filter: str = Field(max_length=200, pattern=CATALOG_ID["pattern"])
     id_field_name: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
     feature_id: str = Field(min_length=1, max_length=256)
 
 
+class ObjectRef(ObjectKey):
+    ref: str = Field(pattern=r"^@[1-9][0-9]{0,8}$")
+    label: str = Field(min_length=1, max_length=160)
+
+
 class Chat(Payload):
     objects: list[ObjectRef] = Field(default_factory=list, max_length=10)
     active: str | None = None
+    pair: list[str] = Field(default_factory=list, max_length=2)
     message: str | None = Field(default=None, min_length=1, max_length=MESSAGE_LENGTH)
     selection: DatasetSelection | None = None
     theme_id: str | None = Field(default=None, min_length=1, max_length=200)
@@ -167,6 +171,7 @@ def health():
 
 geo_origin = "https://geo.so.ch"
 search_path = "/api/search/v2/fts/"
+parcel_layer = "ch.so.agi.av.grundstuecke.rechtskraeftig"
 address_layer = "ch.so.agi.av.gebaeudeadressen.gebaeudeeingaenge"
 links = re.compile(r"(?:https?://|attachment://|www\.)\S+", re.IGNORECASE)
 
@@ -623,12 +628,19 @@ async def call_model(request, messages, tool):
 
 async def chat_lookup(request, name, **args):
     count = request.state.diagnostic
+    if name == "search_objects":
+        key = (object_words(args["query"]), tuple(args.get("filters") or []))
+        if key in request.state.search_results:
+            return request.state.search_results[key]
     if name in {"search_layers", "search_objects"}:
         if count["searches"] >= MAX_SEARCHES:
             raise HTTPException(409, "chatLimit")
         count["searches"] += 1
     count["geo_calls"] += 1
-    return await geo_tools[name](**args)
+    data = await geo_tools[name](**args)
+    if name == "search_objects":
+        request.state.search_results[key] = data
+    return data
 
 
 async def rank_layers(request, goal, query, layers):
@@ -665,12 +677,23 @@ def clarify(result, message, waiting_for="clarification"):
 
 async def read_object(request, payload, ref):
     row = next((item for item in payload.objects if item.ref == ref), None)
+    if not row and not ref.startswith("@"):
+        data = await chat_lookup(request, "search_objects", query=ref, filters=[parcel_layer], theme_id=payload.theme_id)
+        hit = next((item for item in data["candidates"] if item["ref"] == data["zoom_ref"]), None)
+        if not hit or hit.get("id_field_name") != "t_id":
+            raise HTTPException(409, "ambiguousParcel")
+        row = ObjectKey(filter=parcel_layer, id_field_name="t_id", feature_id=str(hit["feature_id"]))
     if not row or row.filter not in await object_filters(payload.theme_id):
+        raise HTTPException(409, "invalidSelection")
+    if row.filter in {address_layer, parcel_layer} and (row.id_field_name != "t_id" or not row.feature_id.isdecimal()):
         raise HTTPException(409, "invalidSelection")
     key = (row.filter, row.id_field_name, row.feature_id)
     cache = request.state.features
     if key in cache:
-        return cache[key]
+        match, record = cache[key]
+        if not ref.startswith("@") and not object_exact(object_search_text(ref, [parcel_layer]), match["label"], parcel_layer):
+            raise HTTPException(409, "invalidSelection")
+        return match, record
     request.state.diagnostic["geo_calls"] += 1
     data = await get_geo(f"/api/data/v1/{row.filter}/",
                          {"filter": json.dumps([[row.id_field_name, "=", row.feature_id]]), "limit": 2},
@@ -688,12 +711,51 @@ async def read_object(request, payload, ref):
     if type(value) not in (str, int) or str(value) != row.feature_id:
         raise HTTPException(409, "invalidSelection")
     label = f"{row.filter} · {row.id_field_name} = {value}"[:160]
-    if row.filter == address_layer:
+    if row.filter == parcel_layer:
+        if properties.get("art_txt") != "Liegenschaft":
+            raise HTTPException(409, "unsupportedParcel")
+        number, district = properties.get("nummer"), properties.get("grundbuch")
+        if not number or not district:
+            raise HTTPException(502, "invalidData")
+        label = f"GB-Nr: {number} - {district}"
+        if properties.get("gemeinde") and properties["gemeinde"] != district:
+            label += f' [{properties["gemeinde"]}]'
+        if not ref.startswith("@") and not object_exact(object_search_text(ref, [parcel_layer]), label, parcel_layer):
+            raise HTTPException(409, "invalidSelection")
+    elif row.filter == address_layer:
         label = " ".join(str(properties.get(k, "")) for k in ("strassenname", "hausnummer", "plz", "ortschaft"))
-    match = {**row.model_dump(), "label": geo_text(label, 160),
+    match = {**row.model_dump(exclude={"ref"}), "ref": uuid4().hex, "label": geo_text(label, 160),
              "bbox": object_bbox({"srid": "EPSG:2056", "bbox": data.get("bbox")})}
     cache[key] = match, record
     return match, record
+
+
+async def area_result(request, payload, result, intent):
+    compare = intent["goal"] == "compare_values"
+    keys = ("object", "other") if compare else ("object",)
+    args = intent["args"]
+    if not all(args.get(key) for key in keys):
+        clarify(result, "Nenne bitte Nummer und Grundbuchkreis für " +
+                ("beide Grundstücke." if compare else "das Grundstück."))
+        return
+    objects = result["objects"] = []
+    areas = []
+    for key in keys:
+        match, record = await read_object(request, payload, args[key])
+        if match["filter"] != parcel_layer:
+            raise HTTPException(409, "unsupportedParcel")
+        if any(item["feature_id"] == match["feature_id"] for item in objects):
+            clarify(result, "Du hast zweimal dasselbe Grundstück angegeben. Welches zweite Grundstück meinst du?")
+            return
+        objects.append(match)
+        value = record["properties"].get("flaechenmass")
+        if type(value) not in (float, int) or not 0 < value < 10**12:
+            raise HTTPException(502, "invalidData")
+        areas.append(value)
+    data = result["data"] = {"type": "areas", "dataset_id": parcel_layer, "field": "flaechenmass", "values": areas}
+    if compare:
+        data["difference"] = abs(areas[0] - areas[1])
+        data["larger"] = None if areas[0] == areas[1] else areas.index(max(areas))
 
 
 async def object_result(request, payload, result, intent):
@@ -890,6 +952,8 @@ async def run_intent(request, payload, index, intent, deadline):
                     clarify(result, "Welche LV95-Koordinaten soll ich auf der Karte zentrieren?")
             elif goal in {"search_objects", "zoom"}:
                 await object_result(request, payload, result, intent)
+            elif goal in {"get_feature", "compare_values"}:
+                await area_result(request, payload, result, intent)
             elif goal == "query_features":
                 await feature_result(request, payload, result, intent)
             else:
@@ -897,7 +961,12 @@ async def run_intent(request, payload, index, intent, deadline):
     except TimeoutError:
         result["error"] = "chatTimeout"
     except HTTPException as exc:
-        result["error"] = exc.detail
+        if exc.detail == "ambiguousParcel":
+            clarify(result, "Das Grundstück ist nicht eindeutig. Bitte nenne Nummer und Grundbuchkreis.")
+        elif exc.detail == "unsupportedParcel":
+            result["clarification"] = {"message": "Diese Abfrage unterstützt nur rechtskräftige Liegenschaften."}
+        else:
+            result["error"] = exc.detail
     return result
 
 
@@ -1070,6 +1139,9 @@ async def chat(request: Request):
         refs = {row.ref for row in payload.objects}
         if len(refs) != len(payload.objects) or (payload.active is not None and payload.active not in refs):
             raise ValueError("invalid object context")
+        if payload.pair and (len(set(payload.pair)) != 2 or not set(payload.pair) <= {
+                row.ref for row in payload.objects if row.filter == parcel_layer}):
+            raise ValueError("invalid pair")
         for item in payload.pending:
             if item.query is not None:
                 if item.id or item.args:
@@ -1088,6 +1160,7 @@ async def chat(request: Request):
     except (ValueError, RecursionError) as exc:
         raise HTTPException(400, "invalidConversation") from exc
 
+    request.state.search_results = {}
     request.state.features = {}
     request.state.diagnostic.update(model_calls=0, geo_calls=0, searches=0, steps=[],
                                     usage={"prompt_tokens": 0, "completion_tokens": 0, "reported_calls": 0})

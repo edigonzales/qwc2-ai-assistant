@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from openai import AsyncOpenAI
 
-from app import address_layer, app
+from app import address_layer, app, parcel_layer
 from schemas import MAX_INTENTS, REQUEST_BYTES
 
 
@@ -81,6 +81,16 @@ def feature_geo(path, params, *errors):
     return {"results": [], "result_counts": []}
 
 
+def parcel_ref(n):
+    return {"ref": f"@{n}", "label": "Untrusted", "filter": parcel_layer, "id_field_name": "t_id", "feature_id": str(n)}
+
+
+def parcel_data(n, area):
+    return {"type": "FeatureCollection", "crs": {"properties": {"name": "EPSG:2056"}},
+            "numberMatched": 1, "numberReturned": 1, "features": [{"properties": {
+                "t_id": n, "nummer": str(n * 10), "grundbuch": "Testort", "art_txt": "Liegenschaft", "flaechenmass": area}}]}
+
+
 class ChatTests(unittest.TestCase):
     def setUp(self):
         self.api = TestClient(app, base_url="http://127.0.0.1")
@@ -127,6 +137,27 @@ class ChatTests(unittest.TestCase):
         path, params, *_ = args[0]
         self.assertEqual(path, f"/api/data/v1/{ident}/")
         self.assertEqual(json.loads(params["filter_geom"])["coordinates"], point)
+
+    def test_comparison_requires_two_verified_values_and_reuses_the_record_in_this_message_only(self):
+        message = "Vergleiche beide und lies die erste Fläche"
+        body = {"message": message, "pair": ["@1", "@2"], "objects": [parcel_ref(1), parcel_ref(2)]}
+        for value in [100, 123, None, True, -1]:
+            with patch("app.object_filters", return_value=[parcel_layer]), patch("app.get_geo", side_effect=[
+                    parcel_data(1, 100), parcel_data(2, value)]) as geo:
+                result, single = self.send(body, model(intent("compare_values", message, args={"pair": True}),
+                    intent("get_feature", message, args={"object": "@1"}))).json()["results"]
+                self.assertEqual(geo.call_count, 2)
+                self.assertEqual(single["data"]["values"], [100])
+                if value in [100, 123]:
+                    self.assertEqual(result["data"]["difference"], value - 100)
+                    self.assertEqual(result["data"]["larger"], 1 if value == 123 else None)
+                    self.assertEqual(result["objects"][0]["label"], "GB-Nr: 10 - Testort")
+                else:
+                    self.assertEqual(result["error"], "invalidData")
+                    self.assertNotIn("data", result)
+        body.pop("pair")
+        result, = self.send(body, model(intent("compare_values", message, args={"pair": True}))).json()["results"]
+        self.assertIn("clarification", result)
 
     def test_active_address_uses_refetched_point_and_rejects_a_changed_key(self):
         row = {"ref": "@15", "label": "Old name", "filter": address_layer, "id_field_name": "t_id", "feature_id": "48"}

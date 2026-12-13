@@ -42,6 +42,8 @@
       "incomplete": "Ergebnis unvollständig. Treffer oder Angaben können fehlen.",
       "directory": "Objekte im Gespräch",
       "zoomRef": "Zoome auf {0}.",
+      "equalArea": "Beide Grundstücke sind gleich gross.",
+      "larger": "{0} ist um {1} m² grösser.",
       "hide": "Ausblenden",
       "hidden": "«{0}» wurde ausgeblendet.",
       "layerRemoved": "«{0}» wurde von der Karte entfernt.",

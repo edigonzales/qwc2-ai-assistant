@@ -42,6 +42,8 @@
       "incomplete": "Incomplete result. Matches or details may be missing.",
       "directory": "Objects in this chat",
       "zoomRef": "Zoom to {0}.",
+      "equalArea": "Both parcels have the same area.",
+      "larger": "{0} is larger by {1} m².",
       "hide": "Hide",
       "hidden": "“{0}” was hidden.",
       "layerRemoved": "“{0}” was removed from the map.",

@@ -209,6 +209,14 @@ export function presentTurn(LocaleUtils, response, turn, followUp = []) {
             add(data.id);
             add(metadataNotice(LocaleUtils, data));
             add(data.description, '', 3);
+        } else if (data?.type === 'areas') {
+            const names = result.objects.map(row => row.label);
+            data.values.forEach((value, index) => add(names[index] + ' · ' + value + ' m²'));
+            if (data.larger !== undefined) {
+                add(data.larger === null ? LocaleUtils.tr('aichat.equalArea') :
+                    LocaleUtils.tr('aichat.larger', names[data.larger], data.difference));
+            }
+            add(data.dataset_id + ' · ' + data.field);
         } else if (data?.type === 'feature_results') {
             if (data.numberMatched === 0 && !data.partial) {
                 add(LocaleUtils.tr('aichat.noFeatures', data.dataset_id));
