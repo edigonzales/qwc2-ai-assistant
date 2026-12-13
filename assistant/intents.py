@@ -265,13 +265,16 @@ def read_task(intent, chat, resumed, multiple):
             raise ValueError("invalid resumed intent")
         prior = chat.pending[index - 1]
         # Repeated values are not new instructions or evidence for another task.
-        replacing = change in {"location", "both"}
-        args = intent["args"] = {k: v for k, v in args.items()
-                                 if v != prior.args.get(k) or (replacing and k in POINT_ARGUMENTS)}
-        if replacing and "address" in args and not address_fields(args["address"]):
-            return {"question": "Welche vollständige Adresse soll ich verwenden?"}
-        if replacing and ("easting" in args) != ("northing" in args):
-            return {"question": "Wie lauten beide LV95-Koordinaten?"}
+        changed = {k: v for k, v in args.items() if v != prior.args.get(k)}
+        if change in {"location", "both"}:
+            if "address" in changed and not address_fields(changed["address"]):
+                return {"question": "Welche vollständige Adresse soll ich verwenden?"}
+            if changed.keys() & {"easting", "northing"}:
+                for key in ("easting", "northing"):
+                    if key not in args or not number_in_target(args[key], source):
+                        return {"question": "Wie lauten beide LV95-Koordinaten?"}
+                    changed[key] = args[key]
+        args = intent["args"] = changed
     elif change:
         raise ValueError("missing resumed intent")
 

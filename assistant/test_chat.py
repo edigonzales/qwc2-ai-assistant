@@ -545,9 +545,24 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(result.json()["pending"], [])
             self.assert_feature_call(geo, FEATURE_IDS[0], [2607850, 1228800])
             geo.reset_mock()
+            point = {"easting": 2607850, "northing": 1228899}
+            address = next(iter(PLACES))
+            self.send({"message": address, "pending": [pending]}, model(intent(
+                "query_features", change="location", resume=1, args={**point, "address": address})))
+            self.assert_feature_call(geo, FEATURE_IDS[0], PLACES[address])
+            geo.reset_mock()
+            result = self.send({"message": "Nord 1228800", "pending": [pending]}, model(intent(
+                "query_features", change="location", resume=1, args={"easting": 2607850, "northing": 1228800})))
+            self.assertIn("Koordinaten", result.json()["results"][0]["clarification"]["message"])
+            geo.assert_not_called()
             pending["args"] = {"dataset_id": FEATURE_IDS[0], "address": "Aareweg 1"}
+            self.send({"message": "2607850 1228899", "pending": [pending]}, model(intent(
+                "query_features", change="location", resume=1, args={**point, "address": "Aareweg 1"})))
+            self.assert_feature_call(geo, FEATURE_IDS[0], [2607850, 1228899])
+            geo.reset_mock()
             result = self.send({"message": "Testort", "pending": [pending]}, model(intent(
                 "query_features", change="location", resume=1, args={"address": "Testort"})))
+            self.assertIn("vollständige Adresse", result.json()["results"][0]["clarification"]["message"])
             self.assertEqual(result.json()["pending"][0]["args"], pending["args"])
             geo.assert_not_called()
 
