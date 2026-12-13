@@ -20,7 +20,8 @@ from starlette.requests import ClientDisconnect
 
 from diagnostics import browser_debug, elapsed_ms, observe_request, preview, report_http_error
 from intents import (
-    DECLARE_TASKS, GOALS, LAYER_GOALS, address_fields, classification_messages, object_words, read_intents, valid_intent_args,
+    DECLARE_TASKS, GOALS, LAYER_GOALS, address_fields, classification_messages, mentions, object_words,
+    read_intents, valid_intent_args,
 )
 from schemas import (
     CATALOG_ID, EASTING, GEO_SCHEMAS, HISTORY_TURNS, LAYER_IDS, LAYERS_PER_SEARCH, MAX_INTENTS, MAX_LAYER_RESULTS,
@@ -296,17 +297,17 @@ def object_search_text(query, selected):
     return term
 
 
-async def search_objects(query, filters=None, *, theme_id=None):
+async def search_objects(query, filters=None, *, theme_id=None, object_type=None):
     defaults = await object_filters(theme_id)
     if not defaults:
         raise HTTPException(503, "locationUnavailable")
     if filters and not set(filters) <= set(defaults):
         raise HTTPException(400, "invalidTool")
     selected = list(dict.fromkeys(filters or defaults))
-    return await find_objects(query, selected)
+    return await find_objects(query, selected, object_type)
 
 
-async def find_objects(query, selected):
+async def find_objects(query, selected, object_type=None):
     term = object_search_text(query, selected)
     limit = MAX_OBJECT_RESULTS
     data = await get_geo("/api/search/v2/", {"searchtext": term, "filter": ",".join(selected), "limit": limit},
@@ -365,8 +366,9 @@ async def find_objects(query, selected):
         if valid_id and isinstance(field, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", field):
             candidate.update(id_field_name=field, feature_id=value)
         candidates.append(candidate)
-        if matches:
-            exact.append(ref if bbox is not None else None)
+        # Unknown types may compete with a matching hit. They cannot establish uniqueness.
+        if matches and (not object_type or not category or object_words(object_type) == object_words(category)):
+            exact.append(ref if bbox is not None and (not object_type or category) else None)
     # Some facets report -1 when the limit prevents an exact count.
     if (raw or raw_counts) and not counts:
         partial = True
@@ -661,7 +663,7 @@ async def call_model(request, messages, tool):
 async def chat_lookup(request, name, **args):
     count = request.state.diagnostic
     if name == "search_objects":
-        key = (object_words(args["query"]), tuple(args.get("filters") or []))
+        key = (object_words(args["query"]), tuple(args.get("filters") or []), args.get("object_type"))
         if key in request.state.search_results:
             return request.state.search_results[key]
     if name in {"search_layers", "search_objects"}:
@@ -815,15 +817,17 @@ async def object_result(request, payload, result, intent):
     if not (query := args.get("query")):
         clarify(result, "Nach welchem Ort oder Objekt soll ich suchen?")
         return
+    # A type inferred by the model alone must never eliminate competing exact hits.
+    kind = args.get("object_type")
+    scope = kind if mentions(object_words(intent["source"]), kind) else None
     data = await chat_lookup(request, "search_objects", query=query, filters=args.get("filters"),
-                             theme_id=payload.theme_id)
+                             theme_id=payload.theme_id, object_type=scope)
     zoom_ref = data.get("zoom_ref")
     result["data"] = {"type": "object_results", **{key: value for key, value in data.items() if key != "zoom_ref"}}
     match = next((candidate for candidate in data["candidates"] if candidate["ref"] == zoom_ref), None)
-    if kind := args.get("object_type"):
-        if not match or object_words(kind) != object_words(match["type"]):
-            clarify(result, "Bitte wähle einen Treffer der gewünschten Objektart oder präzisiere das Ziel.")
-            return
+    if kind and data["candidates"] and (not match or object_words(match["type"]) != object_words(kind)):
+        clarify(result, "Bitte wähle einen Treffer der gewünschten Objektart oder präzisiere das Ziel.")
+        return
     if match and "feature_id" in match:
         result["objects"] = [match]
     if intent["goal"] == "search_objects":
@@ -987,9 +991,6 @@ async def run_intent(request, payload, index, intent, deadline):
         result["target"] = intent["target"]
     if "query" in args:
         result["query"] = args["query"]
-    if intent.get("clarify_dataset"):
-        clarify(result, "Welchen Datensatz soll ich am angegebenen Punkt abfragen?", "dataset")
-        return result
     try:
         async with asyncio.timeout_at(deadline):
             if goal in {"get_map_state", "get_visible_layers"}:
@@ -1083,25 +1084,6 @@ async def check_actions(request, payload, intents, results, deadline):
         elif choice != "approve" or task.get("confirm"):
             result["proposal"] = result.pop("command")
             result["clarification"] = {"message": "Bitte bestätige die vorgeschlagene Kartenänderung."}
-
-
-def continued_args(prior, intent):
-    new = intent["args"]
-    args = {**prior.args, **new}
-    if intent.get("clarify_dataset"):
-        args.pop("query", None)
-        args.pop("dataset_id", None)
-    if "query" in new and new["query"] != prior.args.get("query"):
-        for key in ("dataset_id", "id"):
-            if key not in new:
-                args.pop(key, None)
-    locations = {"object", "address", "easting", "northing"}
-    if prior.goal == "zoom":
-        locations.update(("query", "object_type", "filters", "scale"))
-    if locations & new.keys():
-        for key in locations - new.keys():
-            args.pop(key, None)
-    return args
 
 
 def update_pending(payload, intents, results):
@@ -1225,7 +1207,7 @@ async def chat(request: Request):
                 if not valid(selection.candidate_id, CATALOG_ID):
                     raise HTTPException(400, "invalidSelection")
                 intents = [{"goal": item.goal, "target": item.target, "resume": index,
-                            "args": {"dataset_id": selection.candidate_id}}
+                            "args": {**item.args, "dataset_id": selection.candidate_id}}
                            for index, item in enumerate(payload.pending, 1)
                            if item.goal == "query_features" and item.list_id == selection.list_id
                            and any(row.id == selection.candidate_id for row in item.candidates)]
@@ -1242,12 +1224,6 @@ async def chat(request: Request):
     intents = declaration["intents"]
     results = []
     for index, intent in enumerate(intents, 1):
-        if (resume := intent.get("resume")) and "question" not in intent:
-            prior = payload.pending[resume - 1]
-            intent["args"] = continued_args(prior, intent)
-            if (prior.goal == "query_features" and prior.candidates and "dataset_id" not in intent["args"]
-                    and intent["args"].get("query") == prior.args.get("query")):
-                intent["reuse_candidates"] = True
         if condition := intent.get("if_match"):
             data = results[condition - 1].get("data", {}) if condition < index else {}
             if data.get("type") != "feature_results" or data["partial"] or not data["numberReturned"]:
