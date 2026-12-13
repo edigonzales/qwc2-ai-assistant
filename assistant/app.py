@@ -911,16 +911,17 @@ async def feature_result(request, payload, result, intent):
     if ref := args.get("object"):
         match, record = await read_object(request, payload, ref)
         geometry = checked_geometry(record)
-        result["objects"] = [match]
         if geometry["type"] != "Point":
             if match["filter"] != parcel_layer:
                 raise HTTPException(409, "unsupportedParcel")
             data = await chat_lookup(request, "query_features", dataset_id=dataset_id, geometry=geometry)
+            result["objects"] = [match]
             result["polygon"] = match["label"]
             result["data"] = {"type": "feature_results", **data}
             return
         if match["filter"] == parcel_layer:
             raise HTTPException(502, "invalidLocation")
+        result["objects"] = [match]
         x, y = geometry["coordinates"]
         point = {"label": match["label"], "easting": x, "northing": y}
     elif address := args.get("address"):

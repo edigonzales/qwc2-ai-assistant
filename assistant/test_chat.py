@@ -155,6 +155,27 @@ class ChatTests(unittest.TestCase):
                 else:
                     geo.assert_not_called()
 
+    def test_layer_target_without_redundant_query_still_requires_catalog_and_action_check(self):
+        title = "Testebene"
+        with patch("app.get_geo", side_effect=[layer_search([layer_hit("fixture.w", title)]),
+                   {"fixture.w": [{"name": "fixture.w", "title": title}]}]) as geo:
+            response = self.send({"message": "Zeige Testebene"}, model(
+                intent("set_layer_visibility", title, args={"visible": True})))
+            self.assertEqual(geo.call_args_list[0].args[1]["searchtext"], "Karte: Testebene")
+            self.assertEqual(self.requests[-1]["tools"][0]["function"]["name"], "verify_actions")
+            self.assertEqual(response.json()["results"][0]["command"]["layer"]["id"], "fixture.w")
+
+    def test_choice_can_repeat_its_own_unchanged_address(self):
+        address = next(iter(PLACES))
+        with patch("app.get_geo", side_effect=feature_geo) as geo:
+            opened = self.open_features(address)
+            geo.reset_mock()
+            title = FEATURE_TITLES[1]
+            result = self.send({"message": title, "pending": opened["pending"]}, model(intent(
+                "query_features", title, resume=1, change="choice", args={"address": address, "query": title}))).json()
+            self.assertEqual(result["pending"], [])
+            self.assert_feature_call(geo, FEATURE_IDS[1], PLACES[address])
+
     def test_technical_object_filter_is_not_used_as_a_map_search_term(self):
         title = "Wasser"
         response = model(intent("set_layer_visibility", title, args={"query": "ch.so.test.wasser"}))
@@ -222,6 +243,7 @@ class ChatTests(unittest.TestCase):
                 data, change = self.send(body, model(query, action)).json()["results"]
                 self.assertNotIn("data", data)
                 self.assertNotIn("polygon", data)
+                self.assertNotIn("objects", data)
                 self.assertNotIn("proposal", change)
                 self.assertEqual(geo.call_count, 1)
 
@@ -259,6 +281,7 @@ class ChatTests(unittest.TestCase):
                 data, {"type": "FeatureCollection", "numberMatched": 0, "features": []}, data]) as geo:
             result, = self.send(body, model(task)).json()["results"]
             self.assertEqual(result["point"]["easting"], 2607600)
+            self.assertTrue(result["uses_selection"])
             self.assertNotIn("command", result)
             self.assertEqual(json.loads(geo.call_args_list[0].args[1]["filter"]), [["t_id", "=", "48"]])
             row["feature_id"] = "49"
@@ -875,7 +898,8 @@ class ChatTests(unittest.TestCase):
             "last_results": [{"id": "water.one", "title": "Fluss"}],
             "pending": [{"goal": "set_layer_visibility", "target": f"Layer {i}"} for i in range(MAX_INTENTS)],
         }
-        with patch("app.get_geo", return_value={"water.one": [{"name": "water.one", "title": "Fluss"}]}):
+        with patch("app.get_geo", side_effect=[{"water.one": [{"name": "water.one", "title": "Fluss"}]},
+                                                layer_search([])]):
             response = self.send(payload, model(
                 intent("set_layer_visibility", "Nummer 1", layer_result_number=1, resume=1),
                 intent("zoom", "Punkt"),

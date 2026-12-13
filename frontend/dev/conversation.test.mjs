@@ -461,9 +461,9 @@ test('references outlive the history window, never store geometry and require a 
 test('an obsolete selection blocks only dependent results and actions', async() => {
     const executed = [];
     const result = await runConversation({...options, selectionCurrent: () => false,
-        fetchImpl: async() => Response.json({results: [
-            {intent: 1, uses_selection: true, command: point},
-            {intent: 2, uses_selection: true, proposal: {type: 'add_layer'}},
+        fetchImpl: async() => Response.json({pending: [{id: 'a'}, {id: 'b'}, {id: 'c'}], results: [
+            {intent: 1, pending_id: 'a', uses_selection: true, command: point},
+            {intent: 2, pending_id: 'b', uses_selection: true, proposal: {type: 'add_layer'}},
             {intent: 3, command: {type: 'get_visible_layers'}}
         ]}),
         executeCommand(command) {
@@ -472,6 +472,7 @@ test('an obsolete selection blocks only dependent results and actions', async() 
         }
     });
     assert.deepEqual(executed, ['get_visible_layers']);
+    assert.deepEqual(result.pending, [{id: 'c'}]);
     assert.equal(result.results[0].error, 'invalidSelection');
     assert.equal(result.results[1].proposal, undefined);
 });

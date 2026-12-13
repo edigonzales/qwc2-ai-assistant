@@ -51,9 +51,15 @@ export async function runConversation({message, selection, history, lastResults,
     if (!Array.isArray(json?.results)) throw new Error('invalidModelResponse');
     checkTheme();
 
-    const results = json.results.map(record => record.uses_selection && !selectionCurrent() ?
-        {intent: record.intent, error: 'invalidSelection'} : {...record, outcome: null});
-    const turn = {results, reply: json.reply, pending: json.pending};
+    const obsolete = new Set();
+    const results = json.results.map(record => {
+        if (record.uses_selection && !selectionCurrent()) {
+            if (record.pending_id) obsolete.add(record.pending_id);
+            return {intent: record.intent, error: 'invalidSelection'};
+        }
+        return {...record, outcome: null};
+    });
+    const turn = {results, reply: json.reply, pending: json.pending?.filter(item => !obsolete.has(item.id))};
     const interrupted = () => {
         if (!results.some(result => result.outcome)) return;
         // Publish the known outcomes before a new turn can read the pending state.

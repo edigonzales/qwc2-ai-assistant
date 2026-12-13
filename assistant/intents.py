@@ -330,7 +330,7 @@ def read_task(intent, chat, resumed):
     if prior and goal in {"get_feature", "compare_values", "query_features"}:
         for key in ("object", "other", "address"):
             prior_words.update(words(prior.args.get(key, "")))
-        if intent.get("change") == "topic":
+        if intent.get("change") in {"topic", "choice", "retry"}:
             for key in ("address", "object", "easting", "northing"):
                 if key in args and args[key] == prior.args.get(key):
                     args.pop(key)
@@ -346,6 +346,8 @@ def read_task(intent, chat, resumed):
         raise ValueError("unspecified layer result number")
     intent["target"] = target
 
+    if goal in LAYER_GOALS and not (prior or number or args.keys() & {"id", "query"}) and valid(target, SEARCH_TEXT):
+        args["query"] = target
     query = args.get("query", "")
     # The full-text filters describe object sources. A technical key is not a catalog search term.
     if query.count(".") >= 2 and valid(query, CATALOG_ID):
