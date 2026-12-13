@@ -100,3 +100,22 @@
     padding: 0.5em 0.75em;
     color: var(--text-color-link);
 }
+
+.aichat-directory {
+    max-height: 30%;
+    overflow: auto;
+    padding: 0.5em 0.75em;
+    border-top: 1px solid var(--border-color);
+}
+
+.aichat-directory summary {
+    cursor: pointer;
+}
+
+.aichat-directory .button:first-child,
+.aichat-confirm {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    height: auto;
+}

@@ -40,6 +40,8 @@
       "featuresFound": "{0} von {1} Objekten aus dem Datensatz {2}.",
       "found": "{0} Layer gefunden.",
       "incomplete": "Ergebnis unvollständig. Treffer oder Angaben können fehlen.",
+      "directory": "Objekte im Gespräch",
+      "zoomRef": "Zoome auf {0}.",
       "hide": "Ausblenden",
       "hidden": "«{0}» wurde ausgeblendet.",
       "layerRemoved": "«{0}» wurde von der Karte entfernt.",

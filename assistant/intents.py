@@ -3,7 +3,7 @@ import re
 from unicodedata import normalize
 
 from schemas import (
-    CATALOG_ID, EASTING, MAX_INTENTS, MAX_LAYER_RESULTS, NORTHING, OBJECT_FILTERS, REPLY_LENGTH, SCALE, SEARCH_TEXT,
+    CATALOG_ID, EASTING, MAX_INTENTS, MAX_LAYER_RESULTS, NORTHING, OBJECT_FILTERS, SCALE, SEARCH_TEXT,
     object_schema, valid,
 )
 
@@ -11,13 +11,13 @@ from schemas import (
 GOAL_ARGUMENTS = {
     "search_layers": ("query", "alternative"),
     "search_objects": ("query", "filters"),
-    "zoom": ("query", "filters", "easting", "northing", "scale"),
+    "zoom": ("object", "query", "filters", "easting", "northing", "scale"),
     "set_layer_visibility": ("query", "id", "visible"),
     "remove_layer": ("query", "id"),
     "get_layer_details": ("query", "id"),
     "get_map_state": (),
     "get_visible_layers": (),
-    "query_features": ("query", "dataset_id", "address", "easting", "northing"),
+    "query_features": ("object", "query", "dataset_id", "address", "easting", "northing"),
 }
 GOALS = tuple(GOAL_ARGUMENTS)
 LAYER_GOALS = {"set_layer_visibility", "remove_layer", "get_layer_details"}
@@ -25,7 +25,6 @@ OBJECT_GOALS = {"search_objects", "zoom"}
 MAP_READS = {"get_map_state", "get_visible_layers"}
 POINT_ARGUMENTS = {"address", "easting", "northing"}
 ADDRESS_PARTS = re.compile(r"(.+?)\s+(\d+[a-z]?)(?:\s+(?:in\s+)?(?:(\d{4})(?:\s+|$))?(.*))?", re.IGNORECASE)
-CORRECTION = re.compile(r"\b(?:statt|stattdessen|anstatt|anstelle|sondern|korrigiere|ersetze|wechsle)\b")
 LAYER_NUMBERS = (
     ("eins|one|first", "erst"), ("zwei|two|second", "zweit"), ("drei|three|third", "dritt"),
     ("vier|four|fourth", "viert"), ("fünf|five|fifth", "fünft"), ("sechs|six|sixth", "sechst"),
@@ -53,8 +52,15 @@ als Layername oder id nur bei wörtlicher technischer ID. layer_result_number nu
 Wahl eines Treffers aus latest_layers bzw. der Liste der offenen Aufgabe.
 get_map_state: Kartenzustand, Massstab. get_visible_layers: sichtbare Ebenen. Beide ohne args.
 query_features: Fachabfrage. query als Thema oder dataset_id nur bei ausdrücklich genannter
-technischer ID. Dazu address als Strasse Hausnummer Ort oder easting/northing. Keine Navigation.
+technischer ID (z.B. ch.so.amt.name immer als dataset_id, nie als query).
+Bei Ortsbezug und Datensatz stets query_features. Dazu address als Strasse Hausnummer Ort oder easting/northing. Keine Navigation.
 
+Bei Bezug auf ein Objekt in objects für zoom und query_features args.object als "@Nummer" verwenden.
+Bei "dort", "hier" oder der Markierung verwende object="active" für die aktuelle QWC-Auswahl.
+Keine Adressen aus history kopieren. Ohne Thema zu einem Ort query_features ohne query.
+Bei Fortsetzung einer Fachabfrage mit resume immer change setzen: location für Ortsangabe,
+topic für Themenwechsel, both für beides, choice bei Auswahl aus der angebotenen Liste,
+retry beim erneuten Versuch. Keine unveränderten Angaben wiederholen.
 Verbote, hypothetische und verneinte Aktionen nie ausführen. Bei einer Rückfrage resume mit der
 passenden number aus pending setzen, goal beibehalten. Bei Ortsnachtrag zu einer Adresse nur
 den neuen Ort in address angeben, bei Ersatz die ganze neue Adresse. Bei Objekt-Navigation
@@ -77,17 +83,18 @@ INTENT_ITEM = object_schema({
         "query": SEARCH_TEXT,
         "filters": OBJECT_FILTERS,
         "address": SEARCH_TEXT,
+        "object": SEARCH_TEXT,
         "alternative": SEARCH_TEXT,
         "id": CATALOG_ID,
         "dataset_id": CATALOG_ID,
     }, required=[]),
     "layer_result_number": {"type": "integer", "minimum": 1, "maximum": MAX_LAYER_RESULTS},
+    "change": {"type": "string", "enum": ["location", "topic", "both", "choice", "retry"]},
     "resume": {"type": "integer", "minimum": 1, "maximum": MAX_INTENTS},
 }, required=["goal"])
 
 INTENT_PARAMETERS = object_schema({
     "intents": {"type": "array", "maxItems": MAX_INTENTS, "items": INTENT_ITEM},
-    "reply": {"type": "string", "minLength": 1, "maxLength": REPLY_LENGTH, "pattern": r"\S"},
 }, required=["intents"])
 DECLARE_TASKS = {"type": "function", "function": {
     "name": "declare_tasks",
@@ -111,6 +118,8 @@ def classification_messages(chat, filters):
                                     for position, candidate in enumerate(item.candidates, 1)]}
                     for number, item in enumerate(chat.pending, 1)],
         "object_filters": filters,
+        "objects": [{"ref": row.ref, "label": row.label, "active": row.ref == chat.active}
+                    for row in chat.objects],
     }
     context = {name: value for name, value in context.items() if value}
     content = chat.message
@@ -185,52 +194,21 @@ def continued_address(address, saved, target, message):
     return None, False
 
 
-def feature_topic_question(prior, args, target, message, single_intent, candidate):
-    selected = prior.args.get("dataset_id")
-    if not selected:
-        return False
-    point_change = bool(args.keys() & POINT_ARGUMENTS)
-    if args.get("dataset_id", selected) != selected:
-        if point_change:
-            args.pop("query", None)
-        return False
-    original = object_words(prior.args.get("query", ""))
-    proposed = object_words(args.get("query", ""))
-    text, target_text = object_words(message), object_words(target)
-    context = text if single_intent else target_text
-    rejects_original = any(re.search(r"\b(?:statt|anstelle von|nicht) " + re.escape(topic) + r"\b", context)
-                           for topic in (original, object_words(selected)) if topic)
-    correction = CORRECTION.search(context)
-    if not point_change and not (rejects_original or correction):
-        return False
-    explicit_change = rejects_original
-    if (correction or point_change) and not explicit_change:
-        # A correction can be about the place alone. For «stattdessen», its object follows the marker.
-        if correction and correction[0] not in {"statt", "anstatt", "anstelle"}:
-            context = context[correction.end():].strip()
-            if candidate and context == object_words(candidate.title):
-                return False
-        for unchanged in (original, object_words(selected)):
-            if unchanged:
-                context = re.sub(r"\b" + re.escape(unchanged) + r"\b", " ", context)
-        address_words = words(args.get("address", "")) | words(prior.args.get("address", ""))
-        connectors = words("ja nein danke dank vielen bitte ok okay gern gerne genau gut klar richtig korrekt stimmt "
-                           "verstanden ich meine ist liegt lautet doch nur jetzt nun neu adresse ort punkt koordinaten datensatz an am in auf bei "
-                           "für von der den dem die lv95 ost nord yes no thanks please at for")
-        extra = {word for word in words(CORRECTION.sub(" ", context)) - address_words - connectors if not word.isdecimal()}
-        explicit_change = bool(extra and not (len(extra) == 1 and dataset_numbers(next(iter(extra)))))
-    from_place = proposed and words(proposed) <= words(args.get("address", ""))
-    if proposed and proposed != original and not from_place:
-        if contains_phrase(target_text, proposed) and contains_phrase(text, proposed) and CORRECTION.search(target_text):
-            args.pop("dataset_id", None)
-            return False
-    elif not explicit_change:
+def update_topic(prior, intent):
+    args = intent["args"]
+    if not prior.args.get("dataset_id") or "dataset_id" in args:
+        return
+    change = intent.get("change")
+    if change == "location":
         args.pop("query", None)
-        return False
-    # Preserve the new point, but wait for a topic before making another data request.
+        return
+    if change in {"topic", "both"} and args.get("query"):
+        return
+    if not args and (change in {"choice", "retry"} or not prior.candidates):
+        return
+    # Never silently carry a previously selected dataset across an ambiguous correction.
     args.pop("query", None)
-    args.pop("dataset_id", None)
-    return True
+    intent["clarify_dataset"] = True
 
 
 def dataset_numbers(text):
@@ -244,7 +222,7 @@ def dataset_numbers(text):
     }
 
 
-def feature_resume(chat, index, target, args):
+def feature_resume(chat, index, target, args, change):
     text, message = object_words(target), object_words(chat.message)
     pool = [(number, item) for number, item in enumerate(chat.pending, 1) if item.goal == "query_features"]
     point_args = args.keys() & POINT_ARGUMENTS
@@ -299,12 +277,12 @@ def feature_resume(chat, index, target, args):
         scope = matching or scope
     if len(scope) != 1 or scope[0][0] != index:
         return None, "Welche offene Fachabfrage meinst du? Nenne das Thema oder den bisherigen Ort."
-    if not args and not re.search(r"\b(?:erneut|nochmals|noch mal|wiederholen|versuch|versuche|again|retry)\b", text):
+    if not args and change != "retry":
         return None, "Nenne die fehlende Angabe oder wähle einen angebotenen Datensatz."
     return None, None
 
 
-def read_task(intent, chat, resumed, single):
+def read_task(intent, chat, resumed):
     if not valid(intent, INTENT_ITEM):
         raise ValueError("invalid task")
     message_words = words(chat.message)
@@ -332,10 +310,13 @@ def read_task(intent, chat, resumed, single):
         raise ValueError("unspecified layer result number")
     intent["target"] = target
 
+    if goal == "query_features" and "dataset_id" not in args:
+        query = args.get("query", "")
+        if query.count(".") >= 2 and valid(query, CATALOG_ID):
+            args["dataset_id"] = args.pop("query")
     if ident := args.get("id") or args.get("dataset_id"):
-        for text in (target, chat.message):
-            if ident not in {word.rstrip(".:") for word in re.findall(r"[\w.:-]+", text)}:
-                raise ValueError("unspecified layer or dataset ID")
+        if ident not in {word.rstrip(".:") for word in re.findall(r"[\w.:-]+", chat.message)}:
+            raise ValueError("unspecified layer or dataset ID")
     if any(key in args and not number_in_target(args[key], target) for key in ("easting", "northing", "scale")):
         raise ValueError("unspecified coordinates or scale")
     if "address" in args:
@@ -347,13 +328,20 @@ def read_task(intent, chat, resumed, single):
             args["address"] = address
             if completed:
                 intent["address_completion"] = saved
-    feature_choice = None
+    if obj := args.get("object"):
+        if args.keys() & (POINT_ARGUMENTS | ({"query", "filters", "scale"} if goal == "zoom" else set())):
+            raise ValueError("conflicting locations")
+        if obj == "active":
+            obj = chat.active
+        if not obj or not any(row.ref == obj for row in chat.objects):
+            intent["question"] = "Welches Objekt meinst du? Wähle einen Eintrag aus dem Gespräch oder nenne den Ort."
+        else:
+            args["object"] = obj
     if prior and goal == "query_features" and "question" not in intent:
-        if not args:
-            feature_choice = feature_resume(chat, index, target, args)
-        candidate = feature_choice[0] if feature_choice else None
-        if feature_topic_question(prior, args, target, chat.message, single, candidate):
-            intent["clarify_dataset"] = True
+        if "address_completion" in intent and not intent.get("change"):
+            intent["question"] = "Welchen Ort meinst du?"
+        else:
+            update_topic(prior, intent)
     if query := args.get("query"):
         query_words, target_words = words(query), words(target)
         if goal in OBJECT_GOALS:
@@ -368,15 +356,15 @@ def read_task(intent, chat, resumed, single):
                 args["query"] = f"{query} {target}"
             if not valid(args["query"], SEARCH_TEXT):
                 raise ValueError("resumed query exceeds limits")
-        elif goal in LAYER_GOALS and not query_words <= target_words:
+        elif goal in {"set_layer_visibility", "remove_layer"} and not query_words <= target_words:
             intent["confirm"] = True
     if number:
         args["id"] = layer_refs[number - 1].id
     if prior and goal == "query_features":
-        selected, question = feature_choice or feature_resume(chat, index, target, args)
-        if question:
+        selected, question = feature_resume(chat, index, target, args, intent.get("change"))
+        if question and "clarify_dataset" not in intent:
             intent["question"] = question
-        if selected and "clarify_dataset" not in intent:
+        if selected and "clarify_dataset" not in intent and intent.get("change") not in {"topic", "both"}:
             args.pop("query", None)
             args["dataset_id"] = selected.id
     if goal == "zoom" and args.keys() & {"query", "filters"} and args.keys() & {"easting", "northing", "scale"}:
@@ -387,7 +375,7 @@ def read_task(intent, chat, resumed, single):
 
 
 def read_intents(declaration, chat):
-    if not isinstance(declaration, dict) or not valid({**declaration, "intents": []}, INTENT_PARAMETERS):
+    if not isinstance(declaration, dict) or set(declaration) != {"intents"}:
         raise ValueError("invalid declaration")
     items = declaration.get("intents")
     if not isinstance(items, list) or len(items) > MAX_INTENTS:
@@ -395,7 +383,7 @@ def read_intents(declaration, chat):
     intents, resumed = [], set()
     for item in items:
         try:
-            intents.append(read_task(item, chat, resumed, len(items) == 1))
+            intents.append(read_task(item, chat, resumed))
         except ValueError:
             if len(items) == 1:
                 raise

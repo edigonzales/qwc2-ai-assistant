@@ -12,7 +12,7 @@ export function stopConversation(active, discard = false) {
     if (active.current === controller) active.current = null;
 }
 
-export async function runConversation({message, selection, history, lastResults, pending = [], themeId, executeCommand, signal,
+export async function runConversation({message, selection, history, lastResults, context, pending = [], themeId, executeCommand, signal,
     diagnostics = createDiagnostics(), checkTheme = () => {}, fetchImpl = fetch, onTurn = () => {}}) {
     signal?.throwIfAborted();
     const payload = {
@@ -21,6 +21,7 @@ export async function runConversation({message, selection, history, lastResults,
             history: history.slice(-limits.historyTurns),
             last_results: lastResults.map(({id, title}) => ({id, title}))
         }),
+        ...context,
         theme_id: themeId,
         pending: pending.map(item => item.id ? item : {goal: item.goal, target: item.target, query: item.query})
     };

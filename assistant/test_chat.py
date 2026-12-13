@@ -36,10 +36,8 @@ def call(name, arguments):
     return {"id": "call_1", "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
 
 
-def model(*intents, reply=None):
+def model(*intents):
     arguments = {"intents": list(intents)}
-    if reply is not None:
-        arguments["reply"] = reply
     return httpx.Response(200, json=completion(calls=[call("declare_tasks", arguments)]))
 
 
@@ -100,7 +98,8 @@ class ChatTests(unittest.TestCase):
                 choices = getattr(self, "decisions", ["approve"] * len(actions))
                 if choices is None:
                     return httpx.Response(503)
-                return httpx.Response(200, json=completion(calls=[call("verify_actions", {"decisions": choices})]))
+                rows = [{"action": action["action"], "decision": choice} for action, choice in zip(actions, choices)]
+                return httpx.Response(200, json=completion(calls=[call("verify_actions", {"decisions": rows[::-1]})]))
             response = next(responses)
             if isinstance(response, Exception):
                 raise response
@@ -128,6 +127,28 @@ class ChatTests(unittest.TestCase):
         path, params, *_ = args[0]
         self.assertEqual(path, f"/api/data/v1/{ident}/")
         self.assertEqual(json.loads(params["filter_geom"])["coordinates"], point)
+
+    def test_active_address_uses_refetched_point_and_rejects_a_changed_key(self):
+        row = {"ref": "@15", "label": "Old name", "filter": address_layer, "id_field_name": "t_id", "feature_id": "48"}
+        message = "Dort fixture.fach.a"
+        body = {"message": message, "objects": [row], "active": "@15"}
+        data = {"type": "FeatureCollection", "crs": {"properties": {"name": "EPSG:2056"}},
+                "numberMatched": 1, "numberReturned": 1, "features": [{
+                    "properties": {"t_id": 48, "strassenname": "Aareweg", "hausnummer": "1", "ortschaft": "Testort"},
+                    "geometry": {"type": "Point", "coordinates": [2607600, 1228517]}}]}
+        task = intent("query_features", message, args={"query": "fixture.fach.a", "object": "active"})
+        with patch("app.object_filters", return_value=[address_layer]), patch("app.get_geo", side_effect=[
+                data, {"type": "FeatureCollection", "numberMatched": 0, "features": []}, data]) as geo:
+            result, = self.send(body, model(task)).json()["results"]
+            self.assertEqual(result["point"]["easting"], 2607600)
+            self.assertNotIn("command", result)
+            self.assertEqual(json.loads(geo.call_args_list[0].args[1]["filter"]), [["t_id", "=", "48"]])
+            row["feature_id"] = "49"
+            result, = self.send(body, model(task)).json()["results"]
+            self.assertEqual(result["error"], "invalidSelection")
+            body.pop("active")
+            self.assertIn("clarification", self.send(body, model(task)).json()["results"][0])
+            self.assertEqual(geo.call_count, 3)
 
     def test_feature_title_number_and_click_use_the_same_stored_address(self):
         address = next(iter(PLACES))
@@ -163,7 +184,7 @@ class ChatTests(unittest.TestCase):
                    "args": {"query": "Grundwasser", "dataset_id": "fixture.fach.grundwasser", "address": "Aareweg 1"},
                    "waiting_for": "point", "candidates": []}
         text = "Statt Grundwasser frage Bauzonen an der Ufergasse 2 in Testort ab"
-        declaration = model(intent("query_features", text, resume=1, args={"query": "Bauzonen", "address": new_address}))
+        declaration = model(intent("query_features", text, resume=1, change="both", args={"query": "Bauzonen", "address": new_address}))
         def catalog(path, params, *errors):
             if params.get("searchtext") == "Karte: Bauzonen":
                 return layer_search([layer_hit("fixture.fach.bauzonen", "Bauzonen Karte")])
@@ -224,10 +245,10 @@ class ChatTests(unittest.TestCase):
 
         for text, declared in [("Solothurn", "Solothurn"), ("Solothurn", address), ("Ja, Solothurn", "Solothurn"),
                                ("Danke, Solothurn", "Solothurn"), ("Okay, Solothurn, vielen Dank", "Solothurn"),
-                               ("Ich meine Solothurn", "Solothurn")]:
+                               ("Ich meine Solothurn", "Solothurn"), ("Merci, in Solothurn wäre das.", "Solothurn")]:
             with self.subTest(text=text, declared=declared), patch("app.get_geo", side_effect=geo) as upstream:
                 response = self.send({"message": text, "pending": [pending]}, model(
-                    intent("query_features", text, resume=1, args={"address": declared, "query": "Grundwasser"})))
+                    intent("query_features", text, resume=1, change="location", args={"address": declared, "query": "Grundwasser"})))
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json()["pending"], [])
                 self.assertEqual(upstream.call_args_list[0].args[1]["searchtext"], address.lower())
@@ -242,7 +263,7 @@ class ChatTests(unittest.TestCase):
         with patch("app.get_geo", side_effect=geo) as upstream:
             text = "Für Grundwasser in Solothurn"
             response = self.send({"message": text, "pending": [pending, other]}, model(
-                intent("query_features", text, resume=1, args={"address": address})))
+                intent("query_features", text, resume=1, change="location", args={"address": address})))
             self.assertEqual(response.json()["pending"], [other])
             self.assert_feature_call(upstream, "fixture.fach.a", point)
         with patch("app.get_geo", side_effect=geo):
@@ -260,7 +281,7 @@ class ChatTests(unittest.TestCase):
             replacement = "Ufergasse 2 Testort"
             text = "Nein, stattdessen " + replacement
             response = self.send({"message": text, "pending": [pending]}, model(intent(
-                "query_features", text, resume=1, args={"address": "Hauptstrasse 1 " + replacement})))
+                "query_features", text, resume=1, change="location", args={"address": "Hauptstrasse 1 " + replacement})))
             self.assertEqual(response.json()["pending"], [])
             self.assertEqual(upstream.call_args_list[0].args[1]["searchtext"], replacement.lower())
             self.assert_feature_call(upstream, "fixture.fach.a", PLACES[replacement])
@@ -268,7 +289,7 @@ class ChatTests(unittest.TestCase):
             replacement = "Ufergasse 2 Testort"
             correction = "Ja, stattdessen Ufergasse 2 in Testort"
             response = self.send({"message": correction + " und welcher Massstab?", "pending": [pending]}, model(
-                intent("query_features", correction, resume=1, args={"address": replacement}),
+                intent("query_features", correction, resume=1, change="location", args={"address": replacement}),
                 intent("get_map_state", "welcher Massstab")))
             self.assertEqual(response.json()["pending"], [])
             self.assertEqual(response.json()["results"][1]["command"], {"type": "get_map_state"})
@@ -299,7 +320,7 @@ class ChatTests(unittest.TestCase):
             geo.assert_not_called()
             answer = "Die erste, " + address
             self.send({"message": answer, "pending": [chosen]},
-                      model(intent("query_features", answer, resume=1, args={"address": address, "query": "Testort"})))
+                      model(intent("query_features", answer, resume=1, change="location", args={"address": address, "query": "Testort"})))
             self.assert_feature_call(geo, FEATURE_IDS[1], PLACES[address])
 
             target = "Fachwerte an " + address
@@ -330,7 +351,7 @@ class ChatTests(unittest.TestCase):
                     point["args"].update(easting=PLACES[address][0], northing=PLACES[address][1])
                 geo.reset_mock()
                 done = self.send({"message": text, "pending": [point]},
-                                 model(intent("query_features", text, args=args, resume=1))).json()
+                                 model(intent("query_features", text, args=args, resume=1, change="location"))).json()
                 self.assertEqual(done["pending"], [])
                 if "address" in args:
                     self.assertEqual(geo.call_args_list[0].args[1]["searchtext"], new_address.lower())
@@ -354,9 +375,9 @@ class ChatTests(unittest.TestCase):
             pending = self.open_features(address)["pending"]
             for text, declaration in [
                 ("Welcher Massstab ist eingestellt?", model(intent("get_map_state"))),
-                ("Was ist ein Layer?", model(reply="Eine thematische Kartenebene.")),
+                ("Was ist ein Layer?", model()),
                 ("Suche Karten zu Wasser", model(intent("search_layers", "Wasser", args={"query": "Wasser"}))),
-                *[("Guten Tag", model(reply="Guten Tag!")) for _ in range(4)],
+                *[("Guten Tag", model()) for _ in range(4)],
             ]:
                 extra = [httpx.Response(200, json=completion(calls=[call("select_layers", {"ids": FEATURE_IDS})]))]
                 response = self.send({"message": text, "pending": pending}, declaration, *extra)
@@ -439,7 +460,8 @@ class ChatTests(unittest.TestCase):
             with self.subTest(message=message), patch("app.get_geo", side_effect=feature_geo) as geo:
                 model_calls = len(self.requests)
                 resolved = self.send({"message": message, "pending": [retry]},
-                                     model(intent("query_features", message, args=args, resume=1)))
+                                     model(intent("query_features", message, args=args, resume=1,
+                                                  change="retry" if not args and message == "nochmals" else "choice")))
                 self.assertEqual(resolved.status_code, 200)
                 body = resolved.json()
                 self.assertIsNone(body["results"][0].get("clarification"))
@@ -540,7 +562,7 @@ class ChatTests(unittest.TestCase):
             with patch.dict(os.environ, {"ASSISTANT_DEBUG": debug, "ASSISTANT_DEBUG_PAYLOAD": log_payload,
                                         "INFOMANIAK_API_TOKEN": token}), redirect_stdout(output):
                 response = self.send({"message": f"Private fixture {token}"},
-                                     model(reply="Hallo."),
+                                     model(),
                                      headers={"X-AI-Debug": browser_mode, "X-AI-Turn-Id": turn})
             self.assertEqual(response.status_code, 200)
             event = json.loads(output.getvalue())
@@ -574,7 +596,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual((response.status_code, response.json()), (503, {"detail": "modelNotConfigured"}))
 
     def test_general_reply_uses_one_model_call_and_only_intent_declaration(self):
-        response = self.send({"message": "Guten Tag"}, model(reply="Hallo."))
+        response = self.send({"message": "Guten Tag"}, model())
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["reply"].startswith("Ich kann"))
         self.assertNotIn("Hallo.", response.text)
@@ -674,7 +696,7 @@ class ChatTests(unittest.TestCase):
 
         with patch("app.object_filters", return_value=[parcel]), patch("app.get_geo", side_effect=geo) as upstream:
             response = self.send({"message": initial, "theme_id": "test"},
-                                 model(shown_layer, parcel_intent, reply="Ich habe die Karte verschoben."))
+                                 model(shown_layer, parcel_intent))
             self.assertEqual(response.status_code, 200)
             self.assertNotIn("reply", response.json())
             added, waiting = response.json()["results"]
@@ -909,6 +931,16 @@ class ChatTests(unittest.TestCase):
                 self.assertFalse(response.json()["partial"])
         response = self.api.post("/api/v1/geo", json={"name": "set_layer_visibility", "args": {"id": "ch.so.test"}})
         self.assertEqual((response.status_code, response.json()), (400, {"detail": "invalidTool"}))
+
+    def test_decisions_apply_to_the_identified_action_even_in_reverse_order(self):
+        self.decisions = ["approve", "deny"]
+        args = {"easting": 2605899, "northing": 1229278}
+        point = "2605899 1229278"
+        response = self.send({"message": point}, model(intent("zoom", point, args=args), intent("zoom", point, args=args)))
+        yes, no = response.json()["results"]
+        self.assertIn("command", yes)
+        self.assertNotIn("command", no)
+        self.assertNotIn("proposal", no)
 
     def test_invalid_sibling_and_action_check_cannot_cause_a_zoom(self):
         args = {"easting": 2605899, "northing": 1229278}

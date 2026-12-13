@@ -40,6 +40,8 @@
       "featuresFound": "{0} of {1} features from dataset {2}.",
       "found": "Matching layers ({0})",
       "incomplete": "Incomplete result. Matches or details may be missing.",
+      "directory": "Objects in this chat",
+      "zoomRef": "Zoom to {0}.",
       "hide": "Hide",
       "hidden": "“{0}” was hidden.",
       "layerRemoved": "“{0}” was removed from the map.",

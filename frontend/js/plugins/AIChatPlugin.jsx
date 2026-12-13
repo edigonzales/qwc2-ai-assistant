@@ -9,6 +9,7 @@ import LocaleUtils from 'qwc2/utils/LocaleUtils';
 import limits from '../../../shared/limits.json' with {type: 'json'};
 import {errorCode, stopConversation, submitConversation} from './aichat/conversation.mjs';
 import {createDiagnostics} from './aichat/diagnostics.mjs';
+import {objectContext, rememberObjects, selectedObject} from './aichat/objects.mjs';
 import {actionLabel, errorLabel, metadataNotice, pendingLayerLists, presentTurn} from './aichat/presentation';
 import {createQwcCommandExecutor, zoomToObject} from './aichat/qwc';
 import {selectLayer} from './aichat/tools.mjs';
@@ -37,6 +38,8 @@ export default function AIChatPlugin() {
     const pendingIntents = useRef(null);
     const [input, setInput] = useState('');
     const [inputField, setInputField] = useState(null);
+    const selected = useSelector(selectedObject);
+    const [directory, setDirectory] = useState([]);
     const [turns, setTurns] = useState([]);
     const [layerResults, setLayerResults] = useState(null);
     const results = layerResults?.theme === theme ? layerResults.rows : [];
@@ -49,6 +52,16 @@ export default function AIChatPlugin() {
     const [proposals, setProposals] = useState([]);
     const [notice, setNotice] = useState(null);
     const openLists = pendingLayerLists(pendingIntents.current?.theme === theme ? pendingIntents.current.items : []);
+
+    useEffect(() => {
+        setProposals([]);
+        if (selected) {
+            setDirectory(previous => rememberObjects(previous, [{
+                filter: selected.dataproduct_id, id_field_name: selected.id_field_name,
+                feature_id: selected.id, label: selected.text || selected.label
+            }]));
+        }
+    }, [selected]);
 
     useLayoutEffect(() => {
         if (inputField) fitInput(inputField);
@@ -106,6 +119,7 @@ export default function AIChatPlugin() {
         cancel(true);
         pendingIntents.current = null;
         setTurns([]);
+        setDirectory([]);
         setProposals([]);
         setLayerResults(null);
         setObjectResults(null);
@@ -142,13 +156,15 @@ export default function AIChatPlugin() {
         setBusy(true);
         try {
             const executeCommand = createQwcCommandExecutor(store, controller.signal);
-            const history = turns.filter(({assistant}) => assistant)
+            const history = turns.slice(-limits.historyTurns).filter(({assistant}) => assistant)
                 .map(({user, assistant}) => ({user, assistant}));
             const checkTheme = () => {
                 const current = store.getState().theme;
                 if (current.current !== turnTheme || current.switching) throw new Error('themeChanged');
             };
+            const context = objectContext(directory, selected, message, followUp);
             await submitConversation(active, controller, {
+                context,
                 message, selection, history, lastResults: results, themeId: turnTheme?.id,
                 executeCommand, diagnostics, pending: followUp, checkTheme
             }, response => {
@@ -159,7 +175,9 @@ export default function AIChatPlugin() {
                     setProposals(response.results.filter(result => result.proposal && !result.error));
                 }
                 const turn = {user: message, assistant: answer, key: turnKey};
-                setTurns(previous => [...previous, turn].slice(-limits.historyTurns));
+                setTurns(previous => [...previous, turn]);
+                const known = response.results.flatMap(result => result.objects || []);
+                if (known.length) setDirectory(previous => rememberObjects(previous, known));
                 if (presented) {
                     setLayerResults({theme: turnTheme, rows: presented});
                     setDetails(null);
@@ -194,6 +212,9 @@ export default function AIChatPlugin() {
             const outcome = await execute(result.proposal, result.data);
             controller.signal.throwIfAborted();
             if (theme !== store.getState().theme.current) throw new Error('themeChanged');
+            if (result.pending_id && pendingIntents.current?.theme === theme) {
+                pendingIntents.current.items = pendingIntents.current.items.filter(item => item.id !== result.pending_id);
+            }
             setNotice(actionLabel(LocaleUtils, result.proposal.type, outcome));
         } catch (err) {
             if (!controller.signal.aborted) setError({code: errorCode(err, 'toolFailed')});
@@ -205,6 +226,7 @@ export default function AIChatPlugin() {
     function showObject(object) {
         if (active.current || objectResults?.theme !== store.getState().theme.current) return;
         setError(null);
+        setProposals([]);
         setObjectNotice(null);
         try {
             const result = zoomToObject(store, object);
@@ -227,6 +249,7 @@ export default function AIChatPlugin() {
             await submit(layer.title, layer.selection);
             return;
         }
+        if (!detailsOnly) setProposals([]);
         const name = detailsOnly ? 'get_layer_details' : layer.action;
         const controller = new AbortController();
         const diagnostics = createDiagnostics();
@@ -345,6 +368,22 @@ export default function AIChatPlugin() {
                 {error ? <p className="aichat-error" role="alert">
                     {errorLabel(LocaleUtils, error.code)}
                 </p> : null}
+                {directory.length ? (
+                    <details className="aichat-directory">
+                        <summary>{LocaleUtils.tr('aichat.directory')} ({directory.length})</summary>
+                        {directory.map(row => (
+                            <div className="aichat-buttons" key={row.ref}>
+                                <button className="button" disabled={busy} type="button"
+                                    onClick={() => setInput(text => (text + ' ' + row.ref + ' ').trimStart().slice(0, limits.messageLength))}>
+                                    {row.ref} · {row.label}
+                                </button>
+                                <button className="button" disabled={busy} type="button" onClick={() => submit(LocaleUtils.tr('aichat.zoomRef', row.ref))}>
+                                    {LocaleUtils.tr('aichat.show')}
+                                </button>
+                            </div>
+                        ))}
+                    </details>
+                ) : null}
                 <form className="aichat-compose" onSubmit={event => {
                     event.preventDefault();
                     submit(input.trim());

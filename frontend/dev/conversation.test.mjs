@@ -440,3 +440,20 @@ test('remove selection reads details and dispatches only removal for the selecte
     assert.deepEqual(selected.pending, [nextPending[0], older]);
     assert.equal(selected.text, '«Test B» wurde von der Karte entfernt.');
 });
+
+test('references outlive the history window, never store geometry and require a real active marker', async() => {
+    const {objectContext, rememberObjects, selectedObject} = await import('../js/plugins/aichat/objects.mjs');
+    const rows = Array.from({length: 15}, (_, id) => ({filter: 'parcels', id_field_name: 't_id', feature_id: id,
+        label: 'Parcel ' + id, bbox: [0, 0, 1, 1], area: 15}));
+    const directory = rememberObjects(rememberObjects([], rows), [rows[4]]);
+    assert.equal(directory.length, 15);
+    assert.equal(directory.at(-1).ref, '@5');
+    const state = {search: {currentResult: {id: '2', dataproduct_id: 'parcels', id_field_name: 't_id'}}, layers: {flat: []}};
+    assert.equal(selectedObject(state), null);
+    state.layers.flat.push({id: 'searchselection', features: [{id: 'searchmarker'}]});
+    const {objects, active} = objectContext(directory, selectedObject(state), 'Zoom @1', []);
+    assert.equal(active, '@3');
+    assert.equal(objects.length, 10);
+    assert.deepEqual(objects.find(row => row.ref === '@1'), {ref: '@1', filter: 'parcels', label: 'Parcel 0',
+        id_field_name: 't_id', feature_id: '0'});
+});

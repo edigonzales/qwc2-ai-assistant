@@ -40,6 +40,8 @@
     "aichat.featuresFound",
     "aichat.found",
     "aichat.incomplete",
+    "aichat.directory",
+    "aichat.zoomRef",
     "aichat.hidden",
     "aichat.hide",
     "aichat.layerRemoved",
