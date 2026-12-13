@@ -38,17 +38,17 @@ an den Chat-Endpunkt. FastAPI setzt die Abfrage mit den gespeicherten Angaben fo
    Absichten und Beispielen. Im Userprompt steht der eingegebene Text.
    Wenn Kontext vorhanden ist, steht er separat bezeichnet daneben.
    Das Modell soll die gewünschte Absicht und den Suchtext liefern.
-   Eine mögliche Modellantwort für `declare_intents` lautet:
+   Das Werkzeug `declare_tasks` erhält zum Beispiel diese Argumente.
 
    ```json
-   {"intents":[{"goal":"zoom_to_result","target":"Solothurn zur Langendorfstrasse 19b","args":{"query":"Langendorfstrasse 19b Solothurn"}}]}
+   {"intents":[{"goal":"zoom","target":"Solothurn zur Langendorfstrasse 19b","args":{"query":"Langendorfstrasse 19b Solothurn"}}]}
    ```
 
 3. Das Backend prüft die Modellargumente und sucht die Adresse bei `geo.so.ch`.
    Ein vollständiger, eindeutiger, exakter Treffer liefert die Koordinaten.
-   Das Backend erstellt daraus den Kartenbefehl und gibt ihn mit den Treffern
-   als Antwort auf den ursprünglichen Chat-Aufruf zurück. Der Kartenbefehl
-   für diese Adresse lautet:
+   Ein zweiter Modellaufruf prüft bei allen automatischen Kartenänderungen
+   die konkrete Aktion gegen den Auftrag. Nur bei Zustimmung erhält QWC2
+   den Befehl zur direkten Ausführung. Hier ist ein Beispiel für den Zoom.
 
    ```json
    {"type":"zoom_to_point","coordinates":[2605899,1229278],"crs":"EPSG:2056","target_scale":1000,"label":"Langendorfstrasse 19b, 4500 Solothurn (Adresse)","object_ref":"73dc0ddf2ff04de38048ab87d8fba721"}
@@ -151,7 +151,41 @@ des Kartenthemas verwerfen die offenen Aufträge. Bei **Abbrechen** bleiben
 bereits bestätigte Kartenaktionen sichtbar und abgeschlossen.
 Kartenstand und sichtbare Layer liest QWC2 beim Ausführen des Lesebefehls.
 
-Eine eindeutige Adressnavigation benötigt einen Modellaufruf. Bei mehreren
+### Folgefragen und Flächen mit FastAPI
+
+[Architektur, Grenzen und Live-Vergleich der Variante B](docs/variant-b.md)
+
+Unter **Objekte im Gespräch** fügt ein Klick auf den Namen die Referenz
+ins Eingabefeld ein. **Anzeigen** fragt die Position über den Chat neu ab.
+Die Nummer bleibt für dasselbe Objekt im ganzen Chat stabil. Nach dem
+Löschen des Verlaufs oder Neuladen beginnt ein neues Verzeichnis. Beim
+Themenwechsel bleiben die Einträge erhalten. Die Quelle muss im neuen
+Kartenthema verfügbar sein. Die native QWC2-Suche liefert die aktuelle
+Auswahl nur zusammen mit der Markierung in der Karte.
+
+- «Gehe zum Grundstück 123 in Bellach.» Dann «Wie viele Quadratmeter hat es?»
+- «Vergleiche @1 mit Grundstück 2084 in Solothurn nach Fläche.»
+- «Prüfe @1 gegen ch.so.afu.gewaesserschutz.bereiche.»
+- «Wenn der Datensatz ch.so.afu.gewaesserschutz.bereiche auf Parzelle 123 in Bellach einen Treffer hat, blende die Gemeindegrenzen ein.»
+
+Das Verzeichnis enthält Kennung und Bezeichnung. Der Browser schickt pro
+Nachricht bis zu zehn passende Objektschlüssel und die letzten fünf
+Textpaare an FastAPI. Das Modell sieht die Referenzen und Bezeichnungen.
+Der Server liest Werte und Geometrien frisch und verwendet identische
+Resultate innerhalb einer Nachricht erneut.
+Für die Flächen von Liegenschaften gilt `flaechenmass` in m² aus
+`ch.so.agi.av.grundstuecke.rechtskraeftig`.
+[Grundbuchschnittstelle des Kantons, S. 13](https://so.ch/fileadmin/internet/bjd/bjd-agi/pdf/AmtlicheVermessung/Weisungen/Instruktion_AVGBS_fuer_AV_20200114.pdf#page=13)
+
+**Ausblenden** erhält einen Layer im Ebenenbaum. **Entfernen** löscht ihn
+aus der Karte. Eine unsichere Aktion erfordert Bestätigung. Eine bedingte
+Einblendung erscheint nur nach einem vollständigen positiven Befund als
+Schaltfläche. Bei einem Fehler, einer ausstehenden Auswahl oder einem
+leeren Befund bleibt die Karte unverändert. Nach einer Rückfrage muss
+die Bedingung erneut gestellt werden. Die Bestätigung selbst braucht
+keinen Modellaufruf.
+
+Eine eindeutige Adressnavigation benötigt zwei Modellaufrufe. Bei mehreren
 Kartentreffern kann das Backend das Modell zusätzlich um deren Reihung bitten.
 Pro Nachricht sind höchstens acht deklarierte Aufträge, drei Karten- oder
 Objektsuchen und vier Modellaufrufe möglich. Die Objektsuche liefert bis zu
@@ -224,7 +258,9 @@ du die Ausgabe aus.
 FastAPI schreibt pro Chat- und Geo-Aufruf eine JSON-Zeile auf `stdout`.
 Bei Chat-Aufrufen zählen `model_calls` und `geo_calls` die Modellaufrufe
 und Geo-Werkzeuge eines Zugs. Interne HTTP-Zugriffe eines Geo-Werkzeugs
-sind in `geo_calls` nicht einzeln gezählt. Die `turn_id` verbindet die
+sind in `geo_calls` nicht einzeln gezählt. `steps` nennt Dauer und verfügbare
+Tokenzahlen je Modellaufruf. `usage` summiert diese Zahlen. Für vollständige Messungen
+muss `reported_calls` mit `model_calls` übereinstimmen. Die `turn_id` verbindet die
 Zeile mit der Browserkonsole. Bei aktiviertem Debug enthält die Zeile
 zusätzliche Angaben zum letzten Modellaufruf oder zum direkten Geo-Aufruf.
 
@@ -243,21 +279,22 @@ um die zusätzlichen Server-Diagnosen abzuschalten.
 ## Grenzen
 
 Die [P1-Regeln](docs/p1-fachliche-zuverlaessigkeit.md) für Adressen,
-Zielauswahl und Ergebnisqualität gelten für FastAPI. Der gemeinsame Client
-verarbeitet weiterhin Antworten des experimentellen Java-Backends. Dessen
-Adressauflösung, Layerauswahl und Ergebnisfelder können abweichen.
-Ausblenden und Entfernen verwenden weiterhin denselben Entfernen-Auftrag.
+Zielauswahl und Ergebnisqualität gelten für FastAPI. Das experimentelle
+Java-Backend hat einen älteren Dialogvertrag und unterstützt Variante B
+samt Objektverzeichnis nicht. Es kann Nachrichten mit neuen Feldern ablehnen.
 FastAPI hält bis zu acht offene Aufträge innerhalb des laufenden Chats.
-Die Fortsetzung bezieht sich auf offene Aufträge. Allgemeine Bezüge wie
-«dort» auf erledigte Aufträge und Abhängigkeiten zwischen neuen Aufträgen
-derselben Nachricht sind ausserhalb dieses Ablaufs.
+Die Spracheingabe und die Aktionsprüfung hängen vom selben Modell ab.
+Bei mehreren möglichen Bezügen empfiehlt sich eine explizite Referenz.
+Die Schritte sind begrenzt. Eine freie Verkettung oder eine wiederholte
+Werkzeugwahl durch das Modell gibt es nicht.
 
 Die App liest öffentliche Kartenkonfigurationen, Kartenbilder und WMTS,
 Suchtreffer, Layerdefinitionen, Objektinformationen, Legenden und Daten.
 Für öffentlichen Betrieb wären Authentifizierung, Missbrauchs- und
 Kostenlimits sowie Berechtigungsprüfungen erforderlich.
 
-Die Fachabfrage unterstützt Adressen und LV95-Punkte für direkt abfragbare
-Data-Service-Datensätze. Grundstücksflächen und amtliche ÖREB-Auszüge sind
-weitere Anwendungsfälle. Die Kartensuche hängt von den publizierten Metadaten
+Die Fachabfrage verwendet Adressen, LV95-Punkte oder die Geometrie des
+Objekts. Ein Polygonfilter meldet Diensttreffer einschliesslich möglicher
+Randberührungen. Daraus folgt weder ein Flächenanteil noch eine amtliche
+ÖREB-Auskunft. Zu grosse Filter werden abgewiesen. Die Kartensuche hängt von den publizierten Metadaten
 und Suchbegriffen ab. [Reale Prüfungen und Reviewstand](docs/review.md)
