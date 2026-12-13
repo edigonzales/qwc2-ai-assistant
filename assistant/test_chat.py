@@ -155,6 +155,15 @@ class ChatTests(unittest.TestCase):
                 else:
                     geo.assert_not_called()
 
+    def test_additional_number_in_message_requires_confirmation_of_the_resolved_zoom(self):
+        hit = object_hit(parcel_layer, "GB-Nr: 82 - Olten (Liegenschaft)")
+        with patch("app.object_filters", return_value=[parcel_layer]), patch("app.get_geo", return_value={
+                "results": [hit], "result_counts": [{"dataproduct_id": parcel_layer, "count": 1}]}):
+            result, = self.send({"message": "Gehe zu Parzelle 82 in Olten, nicht 81"},
+                                model(intent("zoom", args={"query": "82 Olten"}))).json()["results"]
+            self.assertNotIn("command", result)
+            self.assertIn("82", result["proposal"]["label"])
+
     def test_single_layer_without_redundant_target_still_requires_catalog_and_action_check(self):
         title = "Testebene"
         with patch("app.get_geo", side_effect=[layer_search([layer_hit("fixture.w", title)]),
@@ -994,6 +1003,7 @@ class ChatTests(unittest.TestCase):
             "last_results": [{"id": "water.one", "title": "Fluss"}],
             "pending": [{"goal": "set_layer_visibility", "target": f"Layer {i}"} for i in range(MAX_INTENTS)],
         }
+        payload["pending"][0]["id"] = "a" * 32
         # The numeric reference alone cannot select between competing open tasks.
         with patch("app.get_geo") as geo:
             reply = self.send({**payload, "message": "Nummer 1"}, model(

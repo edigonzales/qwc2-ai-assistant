@@ -185,8 +185,8 @@ def mentions(text, phrase):
     return bool(phrase) and f" {object_words(phrase)} " in f" {text} "
 
 
-def task_bound(prior, pending, text, title=""):
-    pool = [item for item in pending if item.goal == prior.goal]
+def task_bound(prior, pending, text, title, choosing):
+    pool = [item for item in pending if item.goal == prior.goal or (choosing and item.candidates)]
     if len(pool) == 1:
         return True
     # A shared title cannot itself distinguish the subject of a pending request.
@@ -282,6 +282,10 @@ def read_task(intent, chat, resumed, multiple):
         raise ValueError("conflicting locations")
     if goal == "zoom" and args.keys() & {"query", "object_type"} and args.keys() & {"easting", "northing", "scale"}:
         raise ValueError("ambiguous navigation")
+    if change == "extend":
+        for key in ("address", "object", "query"):
+            if key in args and key in prior.args:
+                args[key] = args[key].removeprefix(prior.args[key] + " ")
     query = args.get("query", "")
     if query.count(".") >= 2 and valid(query, CATALOG_ID):
         raise ValueError("technical ID used as search text")
@@ -291,16 +295,13 @@ def read_task(intent, chat, resumed, multiple):
             raise ValueError("unspecified layer or dataset ID")
     if any(key in args and not number_in_target(args[key], source) for key in ("easting", "northing", "scale")):
         raise ValueError("unspecified coordinates or scale")
-    if change == "extend":
-        for key in ("address", "object", "query"):
-            if key in args and key in prior.args:
-                args[key] = args[key].removeprefix(prior.args[key] + " ")
     if "address" in args and not words(args["address"]) <= words(source):
         raise ValueError("unspecified address")
     if query and goal in OBJECT_GOALS:
-        if re.findall(r"\d+", query) != re.findall(r"\d+", source):
+        numbers, given = re.findall(r"\d+", query), re.findall(r"\d+", source)
+        if not set(numbers) <= set(given):
             raise ValueError("unspecified object number")
-        if goal == "zoom" and not words(query) <= words(source):
+        if goal == "zoom" and (numbers != given or not words(query) <= words(source)):
             intent["confirm"] = True
     if args.pop("pair", False):
         if len(chat.pair) != 2 or (args and {args.get("object"), args.get("other")} != set(chat.pair)):
@@ -330,8 +331,8 @@ def read_task(intent, chat, resumed, multiple):
         if prior and change != "choice":
             raise ValueError("invalid selection change")
         candidates = prior.candidates if prior else chat.last_results
-        # Only legacy entries without a list identity rely on the last displayed layer list.
-        if prior and not prior.id and goal in LAYER_GOALS:
+        # The pending slot ID and the ID of an offered list are independent.
+        if prior and not prior.list_id and goal in LAYER_GOALS:
             if not re.fullmatch(r"(?:nummer |treffer |nr )?\d{1,2}", text):
                 raise ValueError("unclear legacy list reference")
             candidates = chat.last_results
@@ -358,7 +359,7 @@ def read_task(intent, chat, resumed, multiple):
         args["dataset_id" if goal == "query_features" else "id"] = selected.id
 
     if prior:
-        if not change or not task_bound(prior, chat.pending, text, title):
+        if not change or not task_bound(prior, chat.pending, text, title, change == "choice"):
             return {"question": "Welchen offenen Auftrag möchtest du wie ändern? Nenne das Thema oder den Ort."}
         if question := continue_task(intent, prior):
             return {"question": question}
