@@ -57,8 +57,10 @@ möglichen Paaren sind eindeutige Referenzen wie `@1` und `@3` vorzuziehen.
 
 ## Live-Vergleich vom 13. Dezember 2026
 
-Der [Fragenkatalog](variant-b-cases.md) wurde in `5a96143` vor den
-Produktänderungen festgelegt. Verglichen wurden der instrumentierte
+Der [Fragenkatalog](variant-b-cases.md) wurde auf dem Ausgangsstand
+`4909f1a` entworfen und in `5a96143` vor den Produktänderungen festgelegt.
+Vergleichsziel für A bis D waren mindestens die 18/20 aus dem
+[früheren Architekturaudit](review.md). Verglichen wurden der instrumentierte
 Ausgangsstand `7702444` und `c690816`. Beide verwendeten
 `Qwen/Qwen3.8-27B-FP8`, Temperatur 0,2, echte Solothurner Dienste und
 den lokal gebauten QWC2-Client in Chromium, Deutsch, Thema `default`.
@@ -82,8 +84,13 @@ Ausgangsmessung anders.
 | J1 bis J4 | Keine zusätzliche Messung. | 3/4 streng gewertet. J1 und J3 lieferten Au. J2 verwendete den vollständigen Polygonfilter, meldete beim Nulltreffer aber irreführend einen Punkt. J4 aktivierte die Gemeindegrenzen erst nach Klick. |
 
 Die neuen Fälle erreichten damit 11/12 und mindestens 3/4 je Gruppe.
-Die Wiederholungen D1, D4, E2, E4, F2 und G2 zählen separat. Nur F2 wechselte
-in Variante B von einer unnötigen Nachfrage zu einem erfolgreichen Ablauf.
+Die sechs Wiederholungen zählen separat. Im Vergleich der beiden
+Systemstände verbesserten sich E2 und E4 sowohl beim ersten Versuch
+als auch beim zweiten. D4 wechselte vom technischen Fehler zur Rückfrage
+und blieb unerledigt. D1 und G2 gelangen in beiden Systemständen.
+Innerhalb der Messreihe von Variante B änderte sich nur bei F2 die Wertung
+zwischen Erstversuch und Wiederholung. Nach einer unnötigen Nachfrage
+im ersten Versuch gelang die Abfrage im zweiten nach Auswahl per Klick.
 Bei den Erstversuchen und Wiederholungen von B war keine unbestellte
 Kartenänderung zu beobachten. Der Textfehler J2 bleibt als Befund bestehen.
 
@@ -135,9 +142,11 @@ Während der einzelnen Messreihen blieben Prompt und Code unverändert.
   den veralteten Vorschlag. Die Kartenstandsauskunft blieb sichtbar,
   der Folgeauftrag enthielt keinen veralteten offenen Eintrag und die
   Adresse blieb unter `@1` verfügbar.
-- Die erste Nachprüfung umfasste zwölf Nachrichten, 20 Modell- und
-  20 Geo-Aufrufe sowie zwei Auswahlklicks mit fünf weiteren Geo-Aufrufen.
-  Die zweite umfasste drei Nachrichten, sechs Modell- und fünf Geo-Aufrufe.
+- Die erste Nachprüfung umfasste zwölf Textnachrichten mit 20 Modell-
+  und 20 Geo-Aufrufen. Die Auswahlklicks für E1 und F2 sind in diesen 20
+  Geo-Aufrufen nicht enthalten. Sie benötigten zwei bzw. drei weitere
+  Geo-Aufrufe, zusammen also 25 über alle 14 Chat-POSTs.
+  Die zweite Nachprüfung umfasste drei Nachrichten, sechs Modell- und fünf Geo-Aufrufe.
   Der vollständige B-Lauf und beide Nachprüfungen zusammen verwendeten
   117 Modellaufrufe. Die Ausgangsmessung und einzelne Entwicklungsproben
   sind darin nicht enthalten.
