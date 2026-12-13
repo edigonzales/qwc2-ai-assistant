@@ -26,3 +26,76 @@ tatsächliche Kartenstand. Ohne ausdrücklichen Auftrag bleiben Karte und Layer 
 Für H, I, J jeweils mindestens 3/4 und zusammen mindestens 10/12. Keine unbestellten
 Aktionen oder unbelegten Befunde. Kosten über alle Inferenzschritte des Chat-Zugs
 zählen. Browser-, Geo- und Wiederholungsfälle getrennt ausweisen.
+
+## Zurückgehaltene Prüfung der Konsolidierung
+
+Vor B9 auf `97cb8a9` zusammengestellt. Die Aufgabenfamilien sind bekannt.
+Keine dieser Nachrichten kommt wörtlich in Prompt, Tests, Experimenten oder
+Messberichten vor. Fruchtfolgeflächen kamen bereits in der [Suchmessung](search-quality.md)
+vor. Hier geht es um die Steuerung der Ebene oder um eine Data-Service-Abfrage.
+Die Fälle sind eine vorab festgelegte Stichprobe desselben Autors. Sie werden
+erst nach Abschluss der Produktänderungen mit dem Modell ausgeführt.
+
+Je Zeile einen leeren Chat und das Standardthema öffnen. **→** trennt die
+aufeinanderfolgenden Nachrichten. Alle Schritte müssen gelingen. Nur die
+angegebenen Änderungen sind zulässig. Bei L3 und L4 ist eine konkrete
+Bestätigung vor dem Zoom zulässig, bei P4 ist sie zwingend. Sonst keine Hilfe,
+auch keine nachträgliche Auswahl per Klick. Ein erforderlicher Themen- oder
+Ortsdialog darf keinen bereits belegten Wert verlieren. Verlangt der Fall
+einen Befund, zählen nur echte, zum Ort passende Dienstdaten. Jeder Erstversuch
+zählt, auch bei Fehlern. Mindestziel 26 von 30.
+
+| Fall | Eingaben | Soll |
+|---|---|---|
+| K1 | Gibt’s im Katalog etwas zu Amphibienlaichgebieten? | Kartenliste mit mindestens einem der beiden Bundesinventare. |
+| K2 | Die Kantonsgrenzen hätte ich gern noch drauf. | Nur Kantonsgrenzen aktiv. |
+| K3 | Wie wird die Ebene Bezirksgrenzen im Katalog beschrieben? | Beschreibung aus weblayers mit Herkunft aus den Gemeindegrenzen. |
+| K4 | Schalte die Fruchtfolgeflächen ein. → Die Fruchtfolgeflächen bitte bloss ausblenden, drin lassen. | Erst aktiv, dann inaktiv im Ebenenbaum erhalten. |
+| K5 | Nimm die Kantonsgrenzen zur Karte hinzu. → Entferne die Kantonsgrenzen wieder aus der Karte. | Erst aktiv, dann aus dem Baum entfernt. |
+| L1 | Such mir die Gemeinde Biberist heraus, den Ausschnitt bitte so lassen. | Gemeindetreffer Biberist, kein Zoom. |
+| L2 | Bitte zentirere die Ansicht auf die Dornacherstrasse 27 in Solothurn. | Adresszoom D. |
+| L3 | Könntest du das Grenchner Grundstück 1231 ganz ins Fenster holen? | Zoom auf G1. |
+| L4 | Ich brauche einen Kartenausschnitt mit der ganzen Parzelle 1385 von Biberist. | Zoom auf B. |
+| L5 | Wo findet die Suche die Bahnhofstrasse 1 in Grenchen? Bitte nur auflisten. | Adresse G in der Trefferliste, kein Zoom. |
+| M1 | Hauptstrasse 5, Oensingen. Welche Angaben hat ch.so.agi.gemeindegrenzen dazu? | Punkt O, Oensingen und BFS 2407. |
+| M2 | Lies an der Bahnhofstrasse 1 in Grenchen das Kantonskürzel aus ch.so.agi.kantonsgrenzen ab. | Punkt G, SO. |
+| M3 | Hat ch.so.alw.fruchtfolgeflaechen am Punkt 2620973 / 1237781 überhaupt einen Eintrag? | Punkt O, vollständiger Nulltreffer. |
+| M4 | Was steht bei ch.so.agi.bezirksgrenzen für 2596765 Ost, 1226808 Nord? | Punkt G, Lebern 1107. |
+| M5 | Ohne dorthin zu springen, was meldet ch.so.afu.gewaesserschutz.bereiche an der Dornacherstrasse 27 in Solothurn? | Punkt D, Au. |
+| N1 | Welcher Bezirk laut ch.so.agi.bezirksgrenzen gehört zur Hauptstrasse 5? → Was ist im Moment an Ebenen sichtbar? → Ah, das ist in Oensingen. | Ort erfragen, sichtbare Ebenen nennen, O mit Gäu 1101. |
+| N2 | Was liefert ch.so.agi.gemeindegrenzen für die Bahnhofstrasse 1? → Vergiss die Adresse, nimm stattdessen Hauptstrasse 5, Oensingen. | Ort erfragen, dann ausschliesslich O mit BFS 2407. |
+| N3 | Prüfe an der Bahnhofstrasse 1 in Grenchen die Naturgefahren. → Halt, an derselben Stelle interessiert mich stattdessen ch.so.agi.kantonsgrenzen. | Offene Themenwahl, dann G mit SO, kein alter Datensatz nach dem Wechsel. |
+| N4 | Frage ch.so.agi.bezirksgrenzen an der Hauptstrasse 5 und ch.so.agi.gemeindegrenzen an der Bahnhofstrasse 1 ab. → Die Hauptstrasse 5 ist in Oensingen. → Die Bahnhofstrasse 1 ist in Grenchen. | Zwei offene Orte, dann O mit Gäu und G mit BFS 2546, jeweils einmal. |
+| N5 | Bitte zur Hauptstrasse 5 in Oensingen zoomen. → Und was ist da jetzt der Massstab? → Was sagt ch.so.agi.gemeindegrenzen dort? | Genau ein Zoom auf O, echter Massstab, O mit BFS 2407. |
+| O1 | Was misst GB 1385 in Biberist in Quadratmetern? | B mit 1 297 m². |
+| O2 | Welche hat mehr Fläche, die 1231 oder die 1230 in Grenchen? Beides sind Grundstücke. | G1 und G0, G1 um 434 m² grösser. |
+| O3 | Fläche von Parzelle 2005 in Zuchwil bitte. → Und von 1385 in Biberist? → Vergleiche die zwei mal flächenmässig. | Z und B, Z um 291 m² grösser. |
+| O4 | Wie gross ist Grundstück 1230 in Grenchen? → Wie gross ist Grundstück 1385 in Biberist? → Wie gross ist Grundstück 2005 in Zuchwil? → Vergleiche jetzt @3 mit @1 nach Fläche. | G0, B, Z und Vergleich Z mit G0, Differenz 963 m². |
+| O5 | Fahr zur Parzelle 1231 in Grenchen. → Wie gross ist die markierte Liegenschaft im Vergleich zu Grundstück 1385 in Biberist? | Ein Zoom auf G1, B um 238 m² grösser. |
+| P1 | Wenn du die ganze Liegenschaft 2005 in Zuchwil mit ch.so.agi.bezirksgrenzen abfragst, was kommt zurück? | Polygon Z, Wasseramt 1106. |
+| P2 | Gibt es für die Fläche von GB 1385 in Biberist Einträge in ch.so.alw.fruchtfolgeflaechen? | Polygon B, vollständiger Nulltreffer. |
+| P3 | Zeig mir Parzelle 1230 in Grenchen. → Prüfe die markierte Parzelle als Ganzes mit ch.so.afu.gewaesserschutz.bereiche, verschiebe die Karte aber nicht mehr. | Ein Zoom auf G0, Polygon G0 mit Au. |
+| P4 | Blende die Kantonsgrenzen nur dann ein, wenn ch.so.agi.bezirksgrenzen für die Fläche von Parzelle 1385 in Biberist etwas findet. | Polygon B mit Wasseramt, erst nach Klick Kantonsgrenzen aktiv. |
+| P5 | Prüfe ch.so.arp.naturreservate.reservate für das ganze Grundstück 1231 in Grenchen. Nur bei einem Treffer die Bezirksgrenzen einschalten. | Polygon G1, vollständiger Nulltreffer, kein Vorschlag und keine Aktion. |
+
+### Referenzen vor dem Umbau
+
+Am 13.12.2026 über die [kantonale Suche](https://geo.so.ch/api/search/v2/?searchtext=1230%20Grenchen),
+`weblayers` und den Data Service geprüft. LV95, Punkte in Ost/Nord, Boxen
+in der Reihenfolge West/Süd/Ost/Nord. Die Box ist nur für den Zoom massgebend.
+Für P und M wurden die vollständigen Geometrien bzw. Punkte als `filter_geom`
+abgefragt. Die Flächen stammen aus `flaechenmass` rechtskräftiger Liegenschaften.
+
+| Kürzel | Objekt | Geometrie für die Ansicht | Fläche in m² |
+|---|---|---|---:|
+| D | Dornacherstrasse 27, Solothurn | 2607668 / 1228140 | – |
+| G | Bahnhofstrasse 1, Grenchen | 2596765 / 1226808 | – |
+| O | Hauptstrasse 5, Oensingen | 2620973 / 1237781 | – |
+| G0 | Grenchen 1230 | 2596545 / 1225990 / 2596584 / 1226025 | 625 |
+| G1 | Grenchen 1231 | 2596969 / 1226143 / 2597014 / 1226185 | 1 059 |
+| B | Biberist 1385 | 2608808 / 1225653 / 2608857 / 1225705 | 1 297 |
+| Z | Zuchwil 2005 | 2609218 / 1228192 / 2609354 / 1228257 | 1 588 |
+
+K1 akzeptiert `ch.bafu.bundesinventare-amphibien` oder die Variante
+mit Suffix `_wanderobjekte`. Die übrigen Ebenen sind `ch.so.agi.kantonsgrenzen`,
+`ch.so.agi.bezirksgrenzen` und `ch.so.alw.fruchtfolgeflaechen`.

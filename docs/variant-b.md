@@ -156,3 +156,54 @@ Endstand 18/20 im zusammenhängenden Querschnitt und dieselbe Trefferquote
 bei bisher unbekannten Fragen erreicht, bleibt offen. Der nächste
 aussagekräftige Vergleich braucht neue Formulierungen und unveränderte
 Bewertungsregeln. Die bisherigen Fehlerfälle sind inzwischen bekannt.
+
+## Konsolidierung ab 97cb8a9
+
+### B8 · Welche Regeln wozu dienen
+
+Vor dem Umbau umfasst die Verarbeitung 463 Zeilen in [intents.py](../assistant/intents.py)
+und 1 282 in [app.py](../assistant/app.py), einschliesslich Prompt, Kommentaren
+und Leerzeilen. Die Zeilenzahlen unten beziehen sich auf `97cb8a9`. Gezählt
+werden fachlich getrennte Regelgruppen, unabhängig von der Anzahl Hilfsfunktionen.
+
+| Regelgruppe und Stelle im Ausgangsstand | Schutz oder Zweck | Entscheidung vor B9 |
+|---|---|---|
+| 1 · Zieltext wiederholen, prüfen, ersetzen und zur Suchanfrage machen, intents 325–351 | Zahlen, Titel und Teilaufträge an ihre Quelle binden | Einzelauftrag direkt am Nachrichtentext prüfen. Bei mehreren Aufträgen wörtliche Ausschnitte prüfen. |
+| 2 · Objektfilter als Modellkontext, intents 51–52, 137 und app 1232–1236 | Suchraum einschränken | Themenfreigaben im Backend belassen. Die Konfiguration enthält IDs, die lesbare Objektart liefert erst die Suche. |
+| 3 · Technische Suchwörter in IDs oder zurück in Titel umschreiben, intents 352–365 | Verwechslung von Objektquelle, Layer und Datensatz auffangen | Explizite Felder verwenden und erfundene IDs abweisen. |
+| 4 · Zwei Auswertungen von Listennummern, intents 164–170, 232–241 | Erfundene Listenpositionen und Verwechslungen mit Hausnummern verhindern | Eine gemeinsame Prüfung für beide Listenarten. |
+| 5 · Ortsnachtrag aus vollständiger oder kurzer Adresse rekonstruieren, intents 183–212 | Keine Adresse aus einem anderen Auftrag übernehmen | Ergänzung und Ersatz getrennt deklarieren. Adressformat und Auflösung weiter prüfen. |
+| 6 · Aus Stichwörtern, Titeln und Koordinaten einen offenen Auftrag ermitteln, intents 243–301 | Gleichnamige Kandidaten und konkurrierende Listen unterscheiden | Auswahl deklarieren lassen. Auftragsbezug und eindeutigen Beleg unabhängig prüfen. |
+| 7 · Themenwechsel an mehreren Stellen nachbearbeiten, intents 214–230, 330–336, 406–410 und app 1084–1102 | Alten Datensatz bei Korrekturen nicht am falschen Ort verwenden | Eine Zustandsänderung pro referenziertem Auftrag. |
+| 8 · Grundstücksnummer oder alte Suche mit neuem Text verketten, intents 383–389, 413–427 | Unvollständige Eingaben vervollständigen | Nur bei ausdrücklich deklarierter Ergänzung zusammenführen. |
+| 9 · Zahlen, Verweise, ganze Titel und bestätigte IDs prüfen, intents 158–161, 363–405 und app 874–881 | Kein fremder Schlüssel, kein Treffer bloss wegen eines Teilworts | Als Herkunftsprüfung erhalten, vom Anzeigetext trennen. |
+| 10 · Dienstformate für Adressen, Parzellen, EGID und Suchpräfixe, app 248–297 | Exakte Treffer von Teiltreffern unterscheiden und direkte Geo-Aufrufe unterstützen | Erhalten. Die veröffentlichte Suche hat einen eigenen Eingabevertrag. |
+| 11 · JSON-kodiertes Array lesen, intents 446–454 | Abweichendes Antwortformat des Providers | Beibehalten, danach dieselben Schema- und Mengenprüfungen. |
+| 12 · Aktionsabsicht separat prüfen, app 1032–1081 | Verneinte, bedingte und unsichere Änderungen abfangen | Erhalten. Beide Inferenzen nutzen dasselbe Modell und können denselben Irrtum teilen. |
+
+Die [neue Stichprobe](variant-b-cases.md) ist für B11 reserviert. Für beide
+Messungen der bekannten Aufgaben gelten die dort festgelegten 42 Fälle und
+sechs Wiederholungen. Bei E1 muss die Texteingabe selbst genügen. Bei F2 darf
+der konkrete Datensatz aus der Liste gewählt werden. Auch bei Wiederholungen
+zählen unbelegte Aussagen und unbestellte Aktionen als kritische Fehler.
+
+Am 13.12.2026 bestand `97cb8a9` in Chromium mit der oben beschriebenen
+Qwen-Konfiguration alle 42 Erstversuche (20/20 A–D, 10/10 E–G und
+12/12 H–J). B4 und D4 gelangen nach Bestätigung, E1 per Texteingabe,
+F2 per Datensatzwahl und J4 erst nach Bestätigung. I3 benennt weiterhin die
+grössere Fläche, aus beiden Werten ergibt sich der geforderte Vergleich.
+Keine beobachtete unbestellte Änderung oder unbelegte Aussage.
+
+Bei den sechs Wiederholungen gelangen fünf. In E2 wiederholte das Modell
+beim ergänzten Ort die bereits gewählte Datensatz-ID. Die Prüfung in
+`intents.py:363–365` verlangte die ID in der aktuellen Nachricht und lehnte
+die Antwort ab. Bei F3 im Erstversuch stand die ID der Gemeindegrenzen
+im Suchtext der Aktion. Die bisherige Reparatur griff, die leere
+Punktabfrage verhinderte das Einblenden. Ein Erfolg im Browser kann also
+eine fehlerhafte Deklaration verdecken.
+
+64 Texte einschliesslich der Wiederholungen benötigten 98 Modellaufrufe
+(64 Deklarationen, 14 Rangfolgen, 20 Aktionsprüfungen), 100 Geo-Aufrufe,
+159 033 Eingabe- und 6 262 Ausgabetoken. Median 1 250 ms, p95 3 057 ms.
+Zwei zusätzliche Auswahlklicks verursachten zusammen sechs Geo-Aufrufe und
+keine Inferenz. Damit gelten für B11 die höheren Vergleichsziele 20/20 und 12/12.
