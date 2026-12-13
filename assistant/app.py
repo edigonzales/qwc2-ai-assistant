@@ -536,6 +536,9 @@ async def call_model(request, messages, tool):
     diagnostic["model_calls"] += 1
     tool_name = tool["function"]["name"]
     options = {"stream": False, "max_tokens": 1600, "temperature": 0.2, "reasoning_effort": "none"}
+    usage = diagnostic.setdefault("usage", {"prompt_tokens": 0, "completion_tokens": 0, "reported_calls": 0})
+    step = {"tool": tool_name}
+    diagnostic.setdefault("steps", []).append(step)
     provider = None
     capture = request.state.log_payload or request.state.browser_debug == "content"
     if request.state.debug:
@@ -569,10 +572,18 @@ async def call_model(request, messages, tool):
     except (TypeError, ValueError) as exc:
         raise HTTPException(502, "invalidModelResponse") from exc
     finally:
+        step["duration_ms"] = elapsed_ms(start)
         if provider is not None:
-            provider["duration_ms"] = elapsed_ms(start)
+            provider["duration_ms"] = step["duration_ms"]
 
     try:
+        if response.usage is not None:
+            counts = (response.usage.prompt_tokens, response.usage.completion_tokens)
+            if all(type(n) is int and n >= 0 for n in counts):
+                step.update(prompt_tokens=counts[0], completion_tokens=counts[1])
+                usage["prompt_tokens"] += counts[0]
+                usage["completion_tokens"] += counts[1]
+                usage["reported_calls"] += 1
         choice = response.choices[0]
         message = choice.message
         if provider is not None:

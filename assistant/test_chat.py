@@ -976,6 +976,23 @@ class ChatTests(unittest.TestCase):
                 self.assertEqual((response.status_code, response.json()), (400, {"detail": "invalidConversation"}))
         self.assertEqual(self.requests, [])
 
+    def test_usage_counts_declaration_and_ranking_separately(self):
+        responses = []
+        for name, args, n in [
+            ("declare_intents", {"intents": [intent("present_layer_results", "See", args={"query": "See"})]}, 12),
+            ("select_layers", {"ids": ["water.one"]}, 7)
+        ]:
+            body = completion(calls=[call(name, args)])
+            body["usage"] = {"prompt_tokens": n, "completion_tokens": 3, "total_tokens": n + 3}
+            responses.append(httpx.Response(200, json=body))
+        rows = [layer_hit("water.one", "See"), layer_hit("water.two", "Fluss")]
+        output = StringIO()
+        with patch("app.get_geo", return_value=layer_search(rows)), redirect_stdout(output):
+            self.send({"message": "See"}, *responses)
+        event = json.loads(output.getvalue())
+        self.assertEqual(event["usage"], {"prompt_tokens": 19, "completion_tokens": 6, "reported_calls": 2})
+        self.assertEqual([step["tool"] for step in event["steps"]], ["declare_intents", "select_layers"])
+
     def test_layer_ranking_can_only_return_ids_from_this_search(self):
         candidates = [layer_hit("water.one", "Fluss"), layer_hit("water.two", "See")]
         declaration = intent("present_layer_results", "Wasser", args={"query": "Wasser"})
