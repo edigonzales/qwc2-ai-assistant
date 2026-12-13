@@ -582,3 +582,42 @@ vollständigen Dialoge beziehen sich auf die Erstläufe. Die Stichprobe
 umfasst ein Modell und ein Kartenthema. Bei 13 Nachrichten mit Ranking
 fehlen die Tokenzahlen der ersten Inferenz. Java und Architekturvarianten
 wurden nicht live verglichen.
+
+## Variante B · FastAPI und QWC2
+
+Ausgang `4909f1a`, [Fälle](variant-b-cases.md) in `5a96143`.
+Unabhängige Prüfungen mit OpenCode 2.0.28 und `deepseek/deepseek-flash`
+in separaten lokalen Klonen. Der Reviewer las Code, Aufrufer und Tests.
+Die Ausführung der Tests und Browserabläufe erfolgte separat.
+
+- B0 `7702444` und Nachprüfung `d586346` gegen `4909f1a` **PASS**.
+  Nullwerte für Auswahlklicks ergänzt. SDK-Wiederholungen waren bereits aus.
+- B1 `7c81726` und B2 `66e1f6d` gegen `d586346` **FAIL**.
+  Zuordnung der Aktionsprüfung auf Auftragsnummern umgestellt. Die
+  Geometrie kann fehlende Ansichtsgrenzen für den Zoom liefern.
+- B3 `b293068` gegen `66e1f6d` **PASS**. B4 `05b6f35` gegen `b293068`
+  und B5 `c690816` gegen `d586346` **FAIL**. Nachgebessert wurden die
+  Anzeige bei fehlgeschlagenen Flächenabfragen, die Rückfrage bei
+  unvollständigen Bedingungen und der Ortsnachtrag zu Grundstücksnummern.
+- `395fffd` gegen `c690816` **FAIL** wegen verbleibender offener Aufträge
+  bei Auswahlwechsel. Nachprüfung von
+  `9a90597b7fb0271e2826b57db419012912de89b5` gegen `395fffd` **PASS**.
+  Der Client verwirft zugehörige Einträge und erhält unabhängige Ergebnisse.
+
+62 Python-Tests, 51 Node-Tests, ESLint der betroffenen Plugin-Dateien,
+Compose-Konfiguration und Produktionsbuild bestanden. Drei Webpack-Warnungen
+zur Bundlegrösse und Optimierung. [Live-Vergleich und Nachprüfungen](variant-b.md)
+mit Infomaniak, geo.so.ch und Chromium. Im Browser zusätzlich Einblenden,
+Ausblenden, Reaktivieren und Entfernen über URL und LayerTree geprüft.
+Die native Auswahl wurde bei verzögerter, kontrollierter Chatantwort
+aufgehoben. Keine veraltete Bestätigung oder offene Aufgabe im Folgezug.
+
+Ein Modell und ein Kartenthema. Auf dem letzten Codecommit nur gezielte
+Nachprüfungen. Java, andere Modelle und ein Live-Themenwechsel während einer
+laufenden Aktion wurden in dieser Phase nicht geprüft.
+
+Dokumentation `29f6dd9` gegen `9a90597` **FAIL** wegen unklarer
+Vergleichsgruppen, Bezugspunkte und Zählweise der Auswahlklicks.
+Nachprüfung von `0e3d1aea6889bfc547c83049aa3bdac39896f6df` gegen
+`29f6dd9` mit den Messzusammenfassungen **PASS**. Die Nachprüfungen
+ersetzen die 17/20 und 11/12 des vollständigen B-Laufs nicht.
