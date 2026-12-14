@@ -666,3 +666,9 @@ Infomaniak und Solothurner Diensten. Die [Messung](variant-b.md)
 verfehlte die Vergleichsziele. Eine Modellanfrage in O4 brach ab.
 Auf dem letzten Produktstand nur gezielte Gegenproben. Keine neue
 Vollmessung, Prüfung anderer Modelle, Live-Themenwechsel oder Java-Änderung.
+
+B11-Bericht `a7f79c1` gegen `89e2743` **PASS**. Das unabhängige Review
+bestätigte die Summen einschliesslich des abgebrochenen O4-Aufrufs und
+die getrennte Wertung von Erstversuchen, Wiederholungen und Gegenproben.
+Es prüfte die Messauszüge ohne eigene Live-Aufrufe. Die fachlichen
+Abnahmeziele bleiben verfehlt.
