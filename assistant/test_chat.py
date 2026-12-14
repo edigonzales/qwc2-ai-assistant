@@ -173,6 +173,15 @@ class ChatTests(unittest.TestCase):
                 self.assertIn("clarification", result)
                 geo.assert_not_called()
 
+    def test_postcode_can_precede_the_house_number_in_the_request(self):
+        query = "Klosterplatz 1 4500 Solothurn"
+        hit = object_hit(address_layer, "Klosterplatz 1, 4500 Solothurn (Adresse)", [2607600, 1228517] * 2)
+        with patch("app.object_filters", return_value=[address_layer]), patch("app.get_geo", return_value={
+                "results": [hit], "result_counts": [{"dataproduct_id": address_layer, "count": 1}]}):
+            result, = self.send({"message": "In 4500 Solothurn, Klosterplatz 1"},
+                                model(intent("search_objects", args={"query": query}))).json()["results"]
+            self.assertEqual(result["data"]["candidates"][0]["label"], hit["feature"]["display"])
+
     def test_single_layer_without_redundant_target_still_requires_catalog_and_action_check(self):
         title = "Testebene"
         with patch("app.get_geo", side_effect=[layer_search([layer_hit("fixture.w", title)]),
@@ -297,6 +306,17 @@ class ChatTests(unittest.TestCase):
                 else:
                     self.assertEqual(result["data"]["difference"], 5)
 
+    def test_comparison_with_two_named_parcels_needs_no_previous_pair(self):
+        body = {"message": "Vergleiche @1 mit Grundstück 20 in Testort", "objects": [parcel_ref(1)]}
+        hit = object_hit(parcel_layer, "GB-Nr: 20 - Testort (Liegenschaft)")
+        hit["feature"].update(id_field_name="t_id", feature_id="2")
+        with patch("app.object_filters", return_value=[parcel_layer]), patch("app.get_geo", side_effect=[
+                parcel_data(1, 10), {"results": [hit], "result_counts": [{"dataproduct_id": parcel_layer, "count": 1}]},
+                parcel_data(2, 15)]):
+            result, = self.send(body, model(intent("compare_values", args={
+                "pair": True, "object": "@1", "other": "20 Testort"}))).json()["results"]
+            self.assertEqual(result["data"]["difference"], 5)
+
     def test_active_address_uses_refetched_point_and_rejects_a_changed_key(self):
         row = {"ref": "@15", "label": "Old name", "filter": address_layer, "id_field_name": "t_id", "feature_id": "48"}
         message = "Dort fixture.fach.a"
@@ -353,6 +373,7 @@ class ChatTests(unittest.TestCase):
         address = next(iter(PLACES))
         with patch("app.get_geo", side_effect=feature_geo) as geo:
             waiting = self.open_features(address)["pending"]
+            waiting[0]["candidates"][1]["title"] = "Gewässer"
             geo.reset_mock()
             for answer, number in [(FEATURE_TITLES[0], 2), ("@2", 2), ("Aareweg 1", 1)]:
                 result = self.send({"message": answer, "pending": waiting},
@@ -935,12 +956,13 @@ class ChatTests(unittest.TestCase):
                                model(intent("set_layer_visibility", args={"query": "Wasser"}))).json()
             self.assertEqual(opened["pending"][0]["candidates"], [])
             geo.reset_mock()
-            result = self.send({"message": "Nummer 1", "pending": opened["pending"],
-                                "last_results": [{"id": "other.one", "title": "Wald"}]},
-                               model(intent("set_layer_visibility", resume=1, change="choice", choice_number=1))).json()
-            self.assertIn("clarification", result["results"][0])
-            self.assertEqual(result["pending"], opened["pending"])
-            geo.assert_not_called()
+            for resume in ({"resume": 1, "change": "choice"}, {}):
+                result = self.send({"message": "Nummer 1", "pending": opened["pending"],
+                                    "last_results": [{"id": "other.one", "title": "Wald"}]},
+                                   model(intent("set_layer_visibility", choice_number=1, **resume))).json()
+                self.assertIn("clarification", result["results"][0])
+                self.assertEqual(result["pending"], opened["pending"])
+                geo.assert_not_called()
 
     def test_independent_layer_succeeds_and_ambiguous_parcel_can_resume(self):
         parcel = object_filters[3]

@@ -298,21 +298,22 @@ def read_task(intent, chat, resumed, multiple):
     if "address" in args and not words(args["address"]) <= words(source):
         raise ValueError("unspecified address")
     if query and goal in OBJECT_GOALS:
-        numbers, given = re.findall(r"\d+", query), re.findall(r"\d+", source)
-        if not set(numbers) <= set(given):
+        numbers, given = re.findall(r"\d+", query), set(re.findall(r"\d+", source))
+        if not set(numbers) <= given:
             raise ValueError("unspecified object number")
         address = address_fields(query)
         if len(numbers) > 1 and not (len(numbers) == 2 and address and address[2]):
             return {"question": "Welches einzelne Ziel mit welcher Nummer meinst du?"}
-        if numbers != given and goal == "search_objects":
+        extra = given.difference(numbers)
+        if extra and goal == "search_objects":
             return {"question": "Für welche Nummer soll ich suchen?"}
-        if goal == "zoom" and (numbers != given or not words(query) <= words(source)):
+        if goal == "zoom" and (extra or not words(query) <= words(source)):
             intent["confirm"] = True
     if args.pop("pair", False):
-        if len(chat.pair) != 2 or (args and {args.get("object"), args.get("other")} != set(chat.pair)):
-            return {"question": "Welche beiden Grundstücke möchtest du vergleichen?"}
-        if not args:
+        if not args and chat.pair:
             args.update(object=chat.pair[0], other=chat.pair[1])
+        elif len(args) != 2 or (chat.pair and set(args.values()) != set(chat.pair)):
+            return {"question": "Welche beiden Grundstücke möchtest du vergleichen?"}
     if args.get("object") and (args.keys() & POINT_ARGUMENTS or goal == "zoom" and len(args) > 1):
         raise ValueError("conflicting locations")
     for key in ("object", "other"):
@@ -335,15 +336,18 @@ def read_task(intent, chat, resumed, multiple):
             raise ValueError("invalid list goal")
         if prior and change != "choice":
             raise ValueError("invalid selection change")
+        if not prior and any(item.goal in LAYER_GOALS or item.candidates for item in chat.pending):
+            return {"question": "Welche offene Auswahl meinst du?"}
         candidates = prior.candidates if prior else chat.last_results
         # The pending slot ID and the ID of an offered list are independent.
         if prior and goal in LAYER_GOALS and not prior.list_id and not prior.args.keys() & {"query", "id"}:
             if not re.fullmatch(r"(?:nummer |treffer |nr )?\d{1,2}", text):
                 raise ValueError("unclear legacy list reference")
             candidates = chat.last_results
-        named = [c for c in candidates if mentions(text, c.title)]
         if not candidates:
             return {"question": "Es gibt keine offene Auswahl für diesen Auftrag."}
+        named = [c for c in candidates if object_words(c.title) == text] or [
+            c for c in candidates if mentions(text, c.title)]
         title = named[0].title if len(named) == 1 else ""
         if number:
             numbers = list_numbers(source)
