@@ -621,3 +621,15 @@ Vergleichsgruppen, Bezugspunkte und Zählweise der Auswahlklicks.
 Nachprüfung von `0e3d1aea6889bfc547c83049aa3bdac39896f6df` gegen
 `29f6dd9` mit den Messzusammenfassungen **PASS**. Die Nachprüfungen
 ersetzen die 17/20 und 11/12 des vollständigen B-Laufs nicht.
+
+## B12 · Zuverlässigkeit des B8-Stands
+
+Unabhängige, rein lesende Prüfungen mit OpenCode 2.0.28 und
+`deepseek/deepseek-flash` am jeweiligen Commit. Die Prüfungen verwenden
+den Diff und Auszüge der Messergebnisse. Sie wiederholen keine Liveanfragen.
+
+- B12.1 `32b819e` gegen `c3bf490` **PASS**. Protokoll, zwei Kontrollen
+  und fünf erwartete Fehler geprüft. Im ersten Versuch fehlte ein
+  verwertbares Urteil. Hinweis aus dem zweiten Versuch in B12.2 umgesetzt.
+  Der Test zur ausgeschlossenen Parzellennummer verlangt jetzt auch HTTP
+  200 und schliesst einen falschen Vorschlag aus.

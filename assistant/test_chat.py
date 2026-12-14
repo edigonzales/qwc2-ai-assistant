@@ -1501,6 +1501,21 @@ class ChatTests(unittest.TestCase):
             self.assert_feature_call(geo, ident, PLACES["Aareweg 1 Testort"])
 
     @unittest.expectedFailure
+    def test_replacement_address_must_not_query_the_old_street_in_the_new_town(self):
+        # N2: the model names the new street in target but supplies only the town in args.
+        pending = {"id": "a" * 32, "goal": "query_features", "target": "Aareweg 1",
+                   "args": {"dataset_id": FEATURE_IDS[0], "address": "Aareweg 1"}, "waiting_for": "point"}
+        text = "Vergiss die Adresse, nimm stattdessen Ufergasse 2, Testort."
+        with patch("app.get_geo", side_effect=feature_geo) as geo:
+            response = self.send({"message": text, "pending": [pending]}, model(intent(
+                "query_features", "Ufergasse 2, Testort", resume=1, change="location", args={"address": "Testort"})))
+            self.assertEqual(response.status_code, 200, response.json())
+            if "clarification" in response.json()["results"][0]:
+                self.assertFalse(any(call.args[0].startswith("/api/data/v1/") for call in geo.call_args_list))
+            else:
+                self.assert_feature_call(geo, FEATURE_IDS[0], PLACES["Ufergasse 2 Testort"])
+
+    @unittest.expectedFailure
     def test_empty_pending_layer_search_cannot_borrow_the_previous_list(self):
         with patch("app.get_geo", return_value=layer_search([])) as geo:
             empty = self.send({"message": "Zeige Wasser"}, model(intent(
@@ -1522,7 +1537,10 @@ class ChatTests(unittest.TestCase):
                 "results": [hit], "result_counts": [{"dataproduct_id": parcel_layer, "count": 1}]}):
             response = self.send({"message": "Gehe zu Parzelle 82 in Olten, nicht 81"},
                                  model(intent("zoom", "81 Olten", args={"query": "81 Olten"})))
-            self.assertFalse(any("command" in result for result in response.json().get("results", [])))
+            self.assertEqual(response.status_code, 200, response.json())
+            result, = response.json()["results"]
+            self.assertNotIn("command", result)
+            self.assertNotIn("proposal", result)
 
     @unittest.expectedFailure
     def test_search_accepts_postcode_before_house_number_in_message(self):
