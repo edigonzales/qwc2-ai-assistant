@@ -621,3 +621,48 @@ Vergleichsgruppen, Bezugspunkte und Zählweise der Auswahlklicks.
 Nachprüfung von `0e3d1aea6889bfc547c83049aa3bdac39896f6df` gegen
 `29f6dd9` mit den Messzusammenfassungen **PASS**. Die Nachprüfungen
 ersetzen die 17/20 und 11/12 des vollständigen B-Laufs nicht.
+
+## Konsolidierung B8–B11 · 13./14. Dezember 2026
+
+Eigener Branch ab `97cb8a9`. Unabhängige OpenCode-2.0.28-Sitzungen mit
+`deepseek/deepseek-flash` in lokalen Klonen ohne `.env`. Die Reviews lasen
+Diff, Aufrufer und Tests bzw. Auszüge der Messungen. Die Laufzeitprüfungen
+erfolgten separat im Hauptprojekt.
+
+- B8 `95eeb8d` gegen `97cb8a9` **PASS**. Der Vergleich I3 nennt das
+  grössere Grundstück. Die Wertung folgt dem vorab definierten Vergleichsziel.
+- B9 `377d6f9` gegen `95eeb8d` **FAIL**. Die Nummernwahl bei älteren
+  Layerfragen war blockiert. B10 berücksichtigt zusätzlich die tatsächliche
+  Objektart vor der automatischen Auswahl. Fehlende Typen bleiben ungewiss.
+- Gesamtprüfung von B9 und B10 `b8e99b6` gegen `95eeb8d` **FAIL**.
+  Auftrags- und Listenkennung waren verwechselt. Zusätzliche Zahlen in der
+  Nachricht konnten gültige Suchbegriffe blockieren.
+- Punktkorrektur `1b492bc` gegen `b8e99b6` **FAIL**, weil bei einer
+  Adresskorrektur wiederholte Koordinaten erhalten blieben. Nachprüfung
+  `e139ae0` gegen `1b492bc` **PASS**. Liefert das Modell nur eine
+  Koordinate, ist weiterhin eine Rückfrage möglich.
+- Listenauswahl und Zahlenprüfung `0f83f06` gegen `e139ae0` **FAIL**.
+  Eine erfolglose Layersuche durfte auf fremde Treffer zurückgreifen.
+  Eine ausgeschlossene Nummer konnte in der Suchanfrage verbleiben.
+- Für `b43834d` gegen `0f83f06` ergaben zwei Prüfungen **FAIL** und
+  **PASS**. Beide sehen den Fortsetzungspfad geschützt und eine mögliche
+  Auswahl aus der letzten Liste ohne `resume`. Das zweite Review wertete
+  dies als eigenständige Wahl. Der Client kann diese frühere Liste
+  tatsächlich mitsenden. Das lokale Nachspielen bestätigte die Übernahme
+  einer fremden Layer-ID und eine unnötige Rückfrage bei umgestellter PLZ.
+  Beide Befunde werden als relevant gewertet.
+- Nachprüfung `89e2743` gegen `b43834d` **PASS** nach einer ersten
+  Sitzung ohne Schlussurteil. Geprüft wurden die Herkunft der Nummern,
+  Auswahl mit und ohne `resume`, überlappende Titel und redundante
+  Paarangaben. Eine PLZ am Anfang des Modell-Suchtexts oder eine offene
+  Kartenaktion neben einer Nummernwahl kann eine Rückfrage auslösen.
+
+Lokal 62 Python-Tests in B8, 64 in B9, 71 am Messstand und 73 nach
+Korrektur. Die vier zuletzt bearbeiteten Fehler scheiterten vor dem Fix.
+51 Node-Tests, ESLint für die Chatdateien, Compose-Konfiguration und
+Produktionsbuild bestanden. Webpack meldete drei Grössen- und
+Leistungswarnungen. Geprüft mit echtem QWC2, Thema `default`, Chromium,
+Infomaniak und Solothurner Diensten. Die [Messung](variant-b.md)
+verfehlte die Vergleichsziele. Eine Modellanfrage in O4 brach ab.
+Auf dem letzten Produktstand nur gezielte Gegenproben. Keine neue
+Vollmessung, Prüfung anderer Modelle, Live-Themenwechsel oder Java-Änderung.
