@@ -1455,6 +1455,86 @@ class ChatTests(unittest.TestCase):
                 self.assertEqual(result["data"]["candidates"], [])
                 self.assertFalse(result["data"]["partial"])
 
+    def test_full_dataset_title_takes_precedence_over_contained_title(self):
+        title = "Gewässerschutzbereiche (Gewässerschutz)"
+        address = next(iter(PLACES))
+        with patch("app.get_geo", side_effect=feature_geo) as geo:
+            pending = self.open_features(address)["pending"]
+            pending[0]["candidates"][0]["title"] = title
+            pending[0]["candidates"][1]["title"] = "Gewässerschutz"
+            geo.reset_mock()
+            result = self.send({"message": title, "pending": pending},
+                               model(intent("query_features", title, resume=1, change="choice")))
+            self.assertEqual(result.json()["pending"], [])
+            self.assert_feature_call(geo, FEATURE_IDS[0], PLACES[address])
+
+    def test_explicit_references_with_three_parcels_use_the_requested_pair(self):
+        body = {"message": "Vergleiche @3 mit @1", "objects": [parcel_ref(i) for i in (1, 2, 3)]}
+        with patch("app.object_filters", return_value=[parcel_layer]), patch("app.get_geo", side_effect=[
+                parcel_data(3, 1588), parcel_data(1, 625)]) as geo:
+            result, = self.send(body, model(intent("compare_values", body["message"],
+                                args={"object": "@3", "other": "@1"}))).json()["results"]
+            self.assertEqual(result["data"]["difference"], 963)
+            self.assertEqual([row["feature_id"] for row in result["objects"]], ["3", "1"])
+            self.assertEqual(geo.call_count, 2)
+
+    @unittest.expectedFailure
+    def test_redundant_pair_flag_should_not_block_two_named_parcels(self):
+        text = "Vergleiche 10 Testort mit 20 Testort"
+        with patch("app.read_object", side_effect=[
+                (parcel_ref(1), {"properties": {"flaechenmass": 267}}),
+                (parcel_ref(2), {"properties": {"flaechenmass": 214}})]):
+            result, = self.send({"message": text}, model(intent("compare_values", text,
+                                args={"object": "10 Testort", "other": "20 Testort", "pair": True}))).json()["results"]
+            self.assertEqual(result.get("data", {}).get("difference"), 53, result)
+
+    @unittest.expectedFailure
+    def test_location_completion_can_echo_the_bound_dataset_id(self):
+        ident = FEATURE_IDS[0]
+        pending = {"id": "a" * 32, "goal": "query_features", "target": ident + " Aareweg 1",
+                   "args": {"dataset_id": ident, "address": "Aareweg 1"}, "waiting_for": "point"}
+        with patch("app.get_geo", side_effect=feature_geo) as geo:
+            response = self.send({"message": "Merci, in Testort wäre das.", "pending": [pending]},
+                                 model(intent("query_features", "Testort", resume=1, change="location",
+                                              args={"dataset_id": ident, "address": "Testort"})))
+            self.assertEqual(response.status_code, 200, response.json())
+            self.assert_feature_call(geo, ident, PLACES["Aareweg 1 Testort"])
+
+    @unittest.expectedFailure
+    def test_empty_pending_layer_search_cannot_borrow_the_previous_list(self):
+        with patch("app.get_geo", return_value=layer_search([])) as geo:
+            empty = self.send({"message": "Zeige Wasser"}, model(intent(
+                "set_layer_visibility", "Wasser", args={"query": "Wasser"}))).json()["pending"]
+            geo.reset_mock()
+            geo.return_value = {"fixture.wald": [{"name": "fixture.wald", "title": "Wald"}]}
+            body = {"message": "Nummer 1", "pending": empty,
+                    "last_results": [{"id": "fixture.wald", "title": "Wald"}]}
+            result, = self.send(body, model(intent("set_layer_visibility", "Nummer 1",
+                                layer_result_number=1))).json()["results"]
+            self.assertNotIn("command", result)
+            self.assertNotIn("proposal", result)
+            geo.assert_not_called()
+
+    @unittest.expectedFailure
+    def test_excluded_parcel_number_cannot_trigger_a_direct_zoom(self):
+        hit = object_hit(parcel_layer, "GB-Nr: 81 - Olten (Liegenschaft)")
+        with patch("app.object_filters", return_value=[parcel_layer]), patch("app.get_geo", return_value={
+                "results": [hit], "result_counts": [{"dataproduct_id": parcel_layer, "count": 1}]}):
+            response = self.send({"message": "Gehe zu Parzelle 82 in Olten, nicht 81"},
+                                 model(intent("zoom", "81 Olten", args={"query": "81 Olten"})))
+            self.assertFalse(any("command" in result for result in response.json().get("results", [])))
+
+    @unittest.expectedFailure
+    def test_search_accepts_postcode_before_house_number_in_message(self):
+        text = "In 4500 Solothurn, Klosterplatz 1"
+        hit = object_hit(address_layer, "Klosterplatz 1, 4500 Solothurn (Adresse)", [2607600, 1228517] * 2)
+        with patch("app.object_filters", return_value=[address_layer]), patch("app.get_geo", return_value={
+                "results": [hit], "result_counts": [{"dataproduct_id": address_layer, "count": 1}]}):
+            response = self.send({"message": text}, model(intent("search_objects", text,
+                                 args={"query": "Klosterplatz 1 4500 Solothurn"})))
+            self.assertEqual(response.status_code, 200, response.json())
+            self.assertEqual(response.json()["results"][0]["data"]["candidates"][0]["label"], hit["feature"]["display"])
+
     def test_json_and_payload_limit(self):
         for body, media, status in [("{}", "text/plain", 415),
                                     (" " * (REQUEST_BYTES + 1), "application/json", 413)]:
