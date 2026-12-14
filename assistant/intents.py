@@ -50,7 +50,7 @@ Layername, id nur bei wörtlicher ID, choice_number nur bei expliziter Listenwah
 Kartenstand oder Massstab: get_map_state. Sichtbare Ebenen: get_visible_layers. Beide ohne args.
 
 Ort oder Objekt auflisten: search_objects. Im Kartenbild zeigen oder ganz ins Bild holen:
-zoom. Für beide ist args.query der Suchbegriff, auch für Grundstücke. Alle Zahlen beibehalten.
+zoom. Für beide ist args.query der Suchbegriff, auch für Grundstücke. Nur die Angaben zum gewünschten Ziel übernehmen.
 Bei zoom ist args.object ausschliesslich für bestehende Referenzen wie "@1" erlaubt.
 Strasse Hausnummer Ort bzw. Nummer Grundbuchkreis Gemeinde. Ortsadjektive zum Ortsnamen
 normalisieren. Bei gewünschter Objektart object_type als Grundform der Suchkategorie
@@ -301,6 +301,11 @@ def read_task(intent, chat, resumed, multiple):
         numbers, given = re.findall(r"\d+", query), re.findall(r"\d+", source)
         if not set(numbers) <= set(given):
             raise ValueError("unspecified object number")
+        address = address_fields(query)
+        if len(numbers) > 1 and not (len(numbers) == 2 and address and address[2]):
+            return {"question": "Welches einzelne Ziel mit welcher Nummer meinst du?"}
+        if numbers != given and goal == "search_objects":
+            return {"question": "Für welche Nummer soll ich suchen?"}
         if goal == "zoom" and (numbers != given or not words(query) <= words(source)):
             intent["confirm"] = True
     if args.pop("pair", False):
@@ -332,7 +337,7 @@ def read_task(intent, chat, resumed, multiple):
             raise ValueError("invalid selection change")
         candidates = prior.candidates if prior else chat.last_results
         # The pending slot ID and the ID of an offered list are independent.
-        if prior and not prior.list_id and goal in LAYER_GOALS:
+        if prior and goal in LAYER_GOALS and not prior.list_id and not prior.args.keys() & {"query", "id"}:
             if not re.fullmatch(r"(?:nummer |treffer |nr )?\d{1,2}", text):
                 raise ValueError("unclear legacy list reference")
             candidates = chat.last_results

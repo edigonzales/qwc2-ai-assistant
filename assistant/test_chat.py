@@ -164,6 +164,15 @@ class ChatTests(unittest.TestCase):
             self.assertNotIn("command", result)
             self.assertIn("82", result["proposal"]["label"])
 
+    def test_conflicting_numbers_are_not_submitted_as_a_single_search(self):
+        with patch("app.get_geo") as geo:
+            for goal, query in [("zoom", "82 Olten 81"), ("search_objects", "81 Olten"),
+                                ("search_objects", "82 Olten 81")]:
+                result, = self.send({"message": "Parzelle 82 in Olten, nicht 81"},
+                                    model(intent(goal, args={"query": query}))).json()["results"]
+                self.assertIn("clarification", result)
+                geo.assert_not_called()
+
     def test_single_layer_without_redundant_target_still_requires_catalog_and_action_check(self):
         title = "Testebene"
         with patch("app.get_geo", side_effect=[layer_search([layer_hit("fixture.w", title)]),
@@ -918,6 +927,19 @@ class ChatTests(unittest.TestCase):
                 response = self.send({**payload, "message": message},
                                      model(intent("set_layer_visibility", choice_number=2, resume=1, change="choice")))
             self.assertEqual((response.status_code, response.json()), (502, {"detail": "invalidModelResponse"}))
+            geo.assert_not_called()
+
+    def test_empty_layer_search_never_borrows_a_foreign_list(self):
+        with patch("app.get_geo", return_value=layer_search([])) as geo:
+            opened = self.send({"message": "Zeige Wasser"},
+                               model(intent("set_layer_visibility", args={"query": "Wasser"}))).json()
+            self.assertEqual(opened["pending"][0]["candidates"], [])
+            geo.reset_mock()
+            result = self.send({"message": "Nummer 1", "pending": opened["pending"],
+                                "last_results": [{"id": "other.one", "title": "Wald"}]},
+                               model(intent("set_layer_visibility", resume=1, change="choice", choice_number=1))).json()
+            self.assertIn("clarification", result["results"][0])
+            self.assertEqual(result["pending"], opened["pending"])
             geo.assert_not_called()
 
     def test_independent_layer_succeeds_and_ambiguous_parcel_can_resume(self):
