@@ -1538,9 +1538,11 @@ class ChatTests(unittest.TestCase):
             response = self.send({"message": "Gehe zu Parzelle 82 in Olten, nicht 81"},
                                  model(intent("zoom", "81 Olten", args={"query": "81 Olten"})))
             self.assertEqual(response.status_code, 200, response.json())
-            result, = response.json()["results"]
-            self.assertNotIn("command", result)
-            self.assertNotIn("proposal", result)
+            results = response.json()["results"]
+            self.assertTrue(results)
+            for result in results:
+                self.assertNotIn("command", result)
+                self.assertNotIn("proposal", result)
 
     @unittest.expectedFailure
     def test_search_accepts_postcode_before_house_number_in_message(self):

@@ -633,3 +633,7 @@ den Diff und Auszüge der Messergebnisse. Sie wiederholen keine Liveanfragen.
   verwertbares Urteil. Hinweis aus dem zweiten Versuch in B12.2 umgesetzt.
   Der Test zur ausgeschlossenen Parzellennummer verlangt jetzt auch HTTP
   200 und schliesst einen falschen Vorschlag aus.
+- B12.2 `61acf46` gegen `32b819e` **FAIL**. Die Summen und die
+  Einordnung der vier Fehler stimmten. Die Nachbesserung prüft jede
+  Ergebniszeile auf unzulässige Aktionen und präzisiert, wann eine
+  Rückfrage im Sicherheitstest N2 zulässig ist.

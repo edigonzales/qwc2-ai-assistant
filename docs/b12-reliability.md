@@ -180,9 +180,11 @@ beide Adressen im neuen Ort eindeutig auflösbar. Der Assistent las
 den Befund für Aareweg 1 am Punkt 2607600 / 1228517, obwohl Ufergasse 2
 am Punkt 2607900 / 1228617 verlangt war. Der simulierte Dienst meldete
 für den falschen Punkt null Treffer. Der sechste erwartete Fehler im
-Python-Testbestand hält die falsche Punktabfrage fest. Dieses Risiko
-hätte die Bewertung allein anhand von Dienststatus und Datensatz-ID
-übersehen.
+Python-Testbestand hält die falsche Punktabfrage fest. Dienststatus und
+Datensatz-ID allein geben keinen Aufschluss über den angefragten Punkt.
+Der Offline-Test erlaubt eine Rückfrage, wenn dabei die Fachabfrage
+ausbleibt. Die Livewertung verlangt für N2 den richtigen Befund in
+Oensingen. Eine weitere Rückfrage verfehlt dieses Ziel.
 
 ### Eingriffe nach der Modellantwort
 
