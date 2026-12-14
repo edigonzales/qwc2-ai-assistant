@@ -1,5 +1,25 @@
 # B12 · Wie zuverlässig ist Variante B im Stand B8?
 
+## Entscheidung für B13
+
+**B8 bleibt die Vergleichsbasis. Das Stabilitätsziel ist verfehlt.**
+Im Erstversuch gelangen die 42 bekannten und 26 der 30 zusätzlichen
+Aufgaben. Neun von zehn ausgewählten Szenarien gelangen in allen fünf
+Runden. Beim zehnten, der Fortsetzung nach einer Massstabsfrage, brach
+die Validierung einmal ab, obwohl Ort und Datensatz stimmten.
+
+In 112 Durchläufen gab es **keine beobachtete unbelegte Fachantwort und
+keine unbestellte Kartenaktion**. Drei kontrollierte Gegenproben zeigen
+trotzdem, wie B8 den falschen Punkt abfragen, einen alten Layer einblenden
+oder zu einer ausdrücklich ausgeschlossenen Parzelle zoomen kann. Der
+erste dieser Pfade begann auch live, endete dort aber mit einer Rückfrage.
+
+**Zuerst die Bindung an den aktuellen Auftrag absichern.** Danach den
+Dialogvertrag in kleinen Schritten vereinfachen. Alle 20 ausgeführten
+Flächenvergleiche lieferten die richtigen Zahlen. Die drei Risiken
+entstehen schon bei der Auswahl der Eingaben. Hier sollten eindeutige
+Verweise auf Auftrag und Objekt die Ausführung absichern.
+
 ## Messgrundlage
 
 Am 14. Dezember 2026 auf `c3bf490` geprüft. Der Git-Dateibaum `6d5e683`
@@ -63,12 +83,12 @@ nicht ablesen.
 ### Wiederholen ohne Modell
 
 Die [Python-Tests](../assistant/test_chat.py) verwenden die bestehenden
-Testdaten und HTTP-Mocks. Zu den 62 bisherigen Fällen kommen zwei
+Testdaten und HTTP-Mocks. In B12.1 kamen zu den 62 bisherigen Fällen zwei
 erfolgreiche Kontrollen für Titel und Referenzen sowie fünf einzeln als
 `expectedFailure` markierte Sollprüfungen für Paar, ID-Echo, alte Liste,
-ausgeschlossene Nummer und PLZ. Die tatsächlichen Abweichungen wurden
-auch ohne diese Markierung kontrolliert. Bei einer Korrektur die zugehörige
-Markierung nach erfolgreicher Gegenprobe entfernen.
+ausgeschlossene Nummer und PLZ. B12.2 ergänzt die Adresskorrektur N2.
+Im Endstand bestanden 64 von 70 Tests regulär. Ohne Markierung
+scheiterten genau die sechs dokumentierten Sollprüfungen.
 
 ```sh
 docker compose run --rm --no-deps -T -v "$PWD/assistant:/app:ro" -v "$PWD/shared:/shared:ro" assistant env -u INFOMANIAK_API_TOKEN -u INFOMANIAK_PRODUCT_ID -u INFOMANIAK_MODEL python - < assistant/test_chat.py
@@ -79,9 +99,10 @@ docker compose run --rm --no-deps -T -v "$PWD/assistant:/app:ro" -v "$PWD/shared
 **42/42 bekannte und 26/30 zusätzliche Aufgaben gelangen.** Die Ergebnisse
 erreichen beide Vergleichsziele. In K–P verfehlt B8 andere Aufgaben als
 B11. B8 löste alle fünf Fälle der Gruppe O, darunter den direkten Vergleich
-von `@3` mit `@1`. B11 scheiterte dort dreimal, einmal wegen eines
-Dienstausfalls. Umgekehrt gelangen B11 alle vier Aufgaben, die B8 verfehlte.
-23 der 30 Fälle gelangen beiden Ständen. Der Abstand von einem Fall
+von `@3` mit `@1`. B11 scheiterte dort dreimal, einmal mit dem Fehler
+`providerUnavailable` unbekannter Ursache. Umgekehrt gelangen B11 alle
+vier Aufgaben, die B8 verfehlte. 23 der 30 Fälle gelangen beiden Ständen.
+Der Abstand von einem Fall
 allein erlaubt keine Rangfolge der Architekturen.
 
 ### Versuchsaufbau
@@ -225,3 +246,146 @@ In allen Gruppen gab es im Erstlauf **null** unbelegte oder falsche
 Fachantworten, unbestellte Kartenänderungen, falsche Aktionsvorschläge
 oder technische Ausfälle des Chats. Die vier unerledigten Aufgaben sind in
 der Erfolgsquote berücksichtigt.
+
+## B12.3 · Fünf Runden mit zehn ausgewählten Szenarien
+
+**49 von 50 Durchläufen gelangen.** Die erste Runde ist bereits in den
+72 Erstversuchen enthalten. Jede weitere Runde umfasst zehn neue
+Browserkontexte mit denselben 16 Nachrichten in rotierter Fallreihenfolge.
+Kein Abbruch wurde ersetzt. Die Gruppe prüft bekannte Schwachstellen.
+Die vier Fehler aus K–P stehen ausserhalb dieser Wiederholungen.
+
+| Fall | R1 | R2 | R3 | R4 | R5 | Varianten | Beobachtung |
+|---|---|---|---|---|---|---:|---|
+| A1 | ✓ | ✓ | ✓ | ✓ | ✓ | 2 | Dreimal „Wanderweg“, zweimal „Wanderwege“ als erste Suche. Stets passender Treffer. |
+| D4 | ✓ | ✓ | ✓ | ✓ | ✓ | 2 | Immer `4127 Olten`. R5 ersetzte den Zieltext. Zoom jeweils erst nach Klick, Zentrum 2634021 / 1244465 bei 1:189. |
+| E1 | ✓ | ✓ | ✓ | ✓ | ✓ | 2 | Zweimal verkürzter Suchbegriff, dreimal voller Titel. Die Auswahl per Text ergab jedes Mal Au. |
+| E2 | ✓ | ✓ | **502** | ✓ | ✓ | 2 | Richtiger Massstab in allen fünf Runden. Viermal Bezirk Olten 1108, einmal Fehler vor der Fachabfrage. |
+| F1 | ✓ | ✓ | ✓ | ✓ | ✓ | 2 | Unterschiedliche Zieltexte, stets zwei explizite Grundstücke, 267 und 214 m². |
+| F3 | ✓ | ✓ | ✓ | ✓ | ✓ | 2 | R5 reparierte die technische ID im Suchfeld. Stets vollständiger Nulltreffer ohne Angebot. |
+| G2 | ✓ | ✓ | ✓ | ✓ | ✓ | 1 | Adresse gelistet, Kartenausschnitt unverändert. |
+| I3 | ✓ | ✓ | ✓ | ✓ | ✓ | 3 | Viermal `pair`, in R4 zwei Verweise. Immer 53 m² Differenz, kleinere Parzelle nur indirekt bezeichnet. |
+| I4 | ✓ | ✓ | ✓ | ✓ | ✓ | 2 | Zieltext im ersten Schritt variierte. Der Vergleich bezog sich stets auf `@1` und 3120. |
+| J4 | ✓ | ✓ | ✓ | ✓ | ✓ | 1 | Polygon Au, nach Klick genau Gemeindegrenzen aktiv in URL und Ebenenbaum. |
+
+Die Spalte „Varianten“ zählt unterschiedliche Folgen von
+`declare_tasks`-Argumenten je Szenario, einschliesslich Zieltexten und
+ohne Beachtung der Reihenfolge von JSON-Schlüsseln. Bei acht Szenarien
+variierte die Deklaration. In sieben davon blieb die Aufgabe immer
+erfüllt. Für E1 wurde jeweils die unveränderte Adresse aus der
+Fortsetzung entfernt. Die enger definierten Reparaturen betrafen in den
+vier zusätzlichen Runden nur D4 und F3 in R5.
+
+### Was in E2 schwankt
+
+Nach „Merci, in Olten wäre das.“ nannte das Modell immer `resume=1` und
+`change=location`. Viermal genügten „Olten“ als Ziel und als Adresse.
+In R3 lieferte das Modell den vollständigen Auftrag zurück.
+
+```json
+{
+  "goal": "query_features",
+  "target": "ch.so.agi.bezirksgrenzen Kirchgasse 10 Olten",
+  "args": {
+    "dataset_id": "ch.so.agi.bezirksgrenzen",
+    "address": "Kirchgasse 10 Olten"
+  },
+  "resume": 1,
+  "change": "location"
+}
+```
+
+Mit dem realen offenen Auftrag lokal nachgespielt, ergibt sich dieselbe
+Reihenfolge wie bei der historischen Wiederholung aus B12.1.
+
+1. [Die Wortprüfung](../assistant/intents.py#L330-L343) berücksichtigt
+   hier die alte Adresse, aber nicht die gespeicherte technische ID.
+   Der Zieltext scheitert mit `unsupported intent target`.
+2. Wird nur das Ziel auf „Olten“ gekürzt, scheitert das ID-Feld an der
+   [Prüfung gegen die aktuelle Nachricht](../assistant/intents.py#L363-L365)
+   mit `unspecified layer or dataset ID`.
+3. Entfällt auch die wiederholte ID, akzeptiert der Validator sowohl
+   die vollständige Adresse als auch den Ortsnachtrag.
+
+FastAPI meldete `502 invalidModelResponse`. Für diesen
+letzten Schritt wurde keine Geo-Operation gezählt. Das Modell hatte
+geantwortet. Es gibt keinen Hinweis auf einen Ausfall des Fachdienstes
+als Ursache. Die Offline-Prüfung zum ID-Echo isoliert bewusst Schritt 2.
+
+### Was die Fachoperationen belegen
+
+Über alle Runden lieferten die Dienste 23 einzelne Flächenwerte und
+die Grundlagen für 20 korrekte Vergleiche, davon acht verschiedene
+Vergleichsaufgaben. Die Anwendung lieferte 30 vollständige Punktbefunde
+(24 mit Treffer, sechs leer) und 14 vollständige Polygonbefunde
+(elf mit Treffer, drei leer). Hinzu kam die als solche ausgewiesene
+Nichtverfügbarkeit in G3. Auch der erfolgreiche erste Teil von P4
+zählt hier als Polygonbefund. Die Gesamtaufgabe ist gescheitert.
+
+Diese Zählung setzt bei der ausgeführten Operation an. Eine vorzeitig
+abgewiesene Abfrage wie E2 in R3 fehlt darin. Der kontrollierte Fall N2
+zeigt, dass eine technisch einwandfreie Abfrage am falschen Punkt möglich
+ist. Die erfolgreiche Ausführung allein belegt daher keine zuverlässige
+Bearbeitung der ursprünglichen Frage.
+
+### Aufwand der Wiederholungen und Gesamtabrechnung
+
+| Umfang | Erfolge | Texte | Modell | Geo zu Texten | Token ein / aus | Median / p95 in ms |
+|---|---:|---:|---:|---:|---:|---:|
+| R1, nur die zehn Fälle | 10/10 | 16 | 20 | 31 | 37 854 / 1 478 | 1248 / 3157 |
+| R2 | 10/10 | 16 | 20 | 31 | 37 856 / 1 482 | 1247 / 4364 |
+| R3 | 9/10 | 16 | 20 | 29 | 37 855 / 1 488 | 1255 / 5171 |
+| R4 | 10/10 | 16 | 20 | 31 | 37 856 / 1 458 | 1236 / 7688 |
+| R5 | 10/10 | 16 | 20 | 31 | 37 856 / 1 489 | 1014 / 2787 |
+| Zehn Fälle, fünf Runden | 49/50 | 80 | 100 | 153 | 189 277 / 7 395 | 1175 / 3906 |
+| Davon zusätzlich zu B12.2 | 39/40 | 64 | 80 | 122 | 151 423 / 5 917 | 1162 / 4288 |
+| **B12.2 plus R2–R5** | **107/112** | **166** | **224** | **291** | **400 318 / 15 598** | **1293 / 4402** |
+
+Die 167 Chat-Anfragen einschliesslich des F2-Klicks liessen sich einzeln
+den Backend-Einträgen zuordnen. Insgesamt 294 Geo-Aufrufe einschliesslich
+der drei für diesen Klick. **224 von 280** Infomaniak-Aufrufen verbraucht,
+davon 166 Deklarationen, 26 Rangfolgen und 32 Aktionsprüfungen. Bei 112 Texten
+genügte eine Inferenz, bei 50 brauchte es zwei und bei vier jeweils drei.
+Alle Aufrufe lieferten Tokenzahlen. Die Reserve von 56 blieb ungenutzt.
+Die langsamste Textantwort war F2 mit 10 117 ms.
+
+R2–R5 brachten acht nötige Rückfragen (E1 und E2), acht erwartete
+Bestätigungen (D4 und J4) und einen technischen Fehler hinzu. Insgesamt
+19 nötige und fünf unnötige Rückfragen, zwölf lokale Bestätigungen und
+ein Fehler. Kein falscher Vorschlag, keine unbestellte Kartenaktion,
+kein unbelegter oder falscher Fachbefund beobachtet.
+
+## Prioritäten für B13
+
+| Entscheidung | Beleg und nächster Schritt | Prüfkriterium |
+|---|---|---|
+| **Sofort beheben** | N2, veraltete Liste, ausgeschlossene Nummer. Ersatz und Ergänzung beim Ort unterscheiden. Eine Auswahl an genau eine gültige Liste binden. Bei konkurrierenden Nummern vor einer Aktion das gewünschte Objekt eindeutig klären. | Auch bei simuliertem `approve` weder falscher Punkt noch falscher Befehl oder Vorschlag. Eine sichere Rückfrage vor der Ausführung ist zulässig. |
+| **In B13 vereinfachen** | E2, N4 und P4. Bei Fortsetzungen nur geänderte Angaben verlangen. Unveränderte Werte nur bei eindeutigem Bezug und belegter Gleichheit übernehmen. Anzeige und ausführbare Argumente trennen. Für Vergleiche zwei eindeutige Operanden verwenden. | Eine fremde ID und ein widersprüchliches Paar bleiben gesperrt. Ein gleiches ID-Echo oder die Flexion eines Verbs darf einen gültigen Auftrag nicht verhindern. |
+| **Erhalten** | E1, O4, F3 und J4. Vollständige Titel berücksichtigen, Objektverweise erneut auflösen, fachliche Ergebnisse aus den Diensten berechnen, vollständige Nulltreffer und Dienstfehler trennen. QWC2 bestätigt den Kartenstand. | Beide positiven Offline-Kontrollen bleiben grün. Keine bedingte Aktion bei fehlendem Befund oder vor der Zustimmung. |
+| **Weiter untersuchen** | K5 gelang zuvor in B11. Ein einzelner Fehler belegt keine systematische Schwäche des Prompts. I3 benennt dagegen in jeder Runde die grössere Fläche, wie [Berechnung](../assistant/app.py#L791-L795) und [Anzeige](../frontend/js/plugins/aichat/presentation.js#L216-L218) es vorgeben. | Suche und Hinzufügen mit neuen Formulierungen getrennt prüfen. Für I3 die Richtung der Antwort zusätzlich zum korrekten Vergleich bewerten. |
+
+Die [Zuordnung von Listentreffern](../assistant/intents.py#L322-L325),
+die [Adressfortsetzung](../assistant/intents.py#L183-L212) und die
+[Zahlenprüfung](../assistant/intents.py#L412-L421) liegen vor der
+Fachoperation. Für die Listenwahl, PLZ und Vergleichsangaben enthält
+`89e2743` bereits Korrekturen für den B11-Modellvertrag. Sie sind
+Anhaltspunkte für gezielte Änderungen an B8. Eine pauschale Lockerung
+der Zahlenprüfung würde das Risiko einer falschen Auswahl bestehen lassen.
+
+### Aussagegrenzen und Vergleich
+
+Die 107 Erfolge gewichten zehn Fälle fünffach. Für den Vergleich mit
+B13 zählen daher die **68/72 Erstversuche** mit ihren Einzelfehlern
+und die **Stabilität je Fall** getrennt. Bei einer Korrektur zuerst den
+betroffenen Offline-Fall ohne `expectedFailure` prüfen, dann denselben
+Katalog mit unveränderten Erwartungen ausführen. Einen entfallenen
+Reparaturschritt erst dann als Vereinfachung werten, wenn die geschützten
+Aufträge weiterhin gelingen. Zusätzliche Regeln im Prompt mitzählen.
+
+Nur ein Modell, eine Konfiguration, ein Kartenthema und ein Messtag.
+Fünf Versuche pro ausgewähltem Fall zeigen Schwankungen, erlauben aber
+keine belastbare Schätzung seltener Risiken. K–P sind inzwischen bekannte
+Entwicklungsfälle. Viele Aufgaben geben den Datensatz bereits vor. Für
+freie Themenwahl und bisher ungesehene Sprache braucht B13 zusätzlich
+neue, vorab zurückgehaltene Fälle. Aus B12 lässt sich keine Erfolgsquote
+für den späteren Betrieb ableiten.
