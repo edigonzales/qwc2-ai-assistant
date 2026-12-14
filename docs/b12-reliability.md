@@ -316,9 +316,10 @@ als Ursache. Die Offline-Prüfung zum ID-Echo isoliert bewusst Schritt 2.
 
 ### Was die Fachoperationen belegen
 
-Über alle Runden lieferten die Dienste 23 einzelne Flächenwerte und
-die Grundlagen für 20 korrekte Vergleiche, davon acht verschiedene
-Vergleichsaufgaben. Die Anwendung lieferte 30 vollständige Punktbefunde
+In allen 112 Durchläufen zusammen wurden 23 einzelne Flächenwerte
+abgefragt und 20 Vergleiche korrekt berechnet. Die Vergleiche
+verteilen sich auf acht verschiedene Aufgaben. Die Anwendung lieferte
+30 vollständige Punktbefunde
 (24 mit Treffer, sechs leer) und 14 vollständige Polygonbefunde
 (elf mit Treffer, drei leer). Hinzu kam die als solche ausgewiesene
 Nichtverfügbarkeit in G3. Auch der erfolgreiche erste Teil von P4

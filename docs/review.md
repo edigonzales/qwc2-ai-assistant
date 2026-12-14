@@ -637,3 +637,24 @@ den Diff und Auszüge der Messergebnisse. Sie wiederholen keine Liveanfragen.
   Einordnung der vier Fehler stimmten. Die Nachbesserung prüft jede
   Ergebniszeile auf unzulässige Aktionen und präzisiert, wann eine
   Rückfrage im Sicherheitstest N2 zulässig ist.
+- B12.3 `0705f21` gegen `61acf46` **PASS**. Fünf Runden,
+  Gesamtzahlen und die beiden Prüfschritte in E2 nachvollzogen.
+  Die unabhängige Prüfung deckte die bereitgestellten Auszüge ab,
+  einzelne Kartenstände und historische Dienstfehler blieben ungeprüft.
+- Nachprüfung `9c4ed01` gegen `0705f21` **PASS**. Die beiden
+  Testläufe wurden zur eindeutigen Zuordnung nochmals aus dem
+  archivierten Commit ausgeführt.
+
+[Messbericht](b12-reliability.md) auf dem unveränderten Produktstand
+`97cb8a9`. 112 Durchläufe mit dem gebauten QWC2-Client in Chromium,
+Infomaniak und geo.so.ch. 224 Modellaufrufe. Die ersten 72 Fälle
+und die Wiederholungen überlappen in zehn Fällen. Nur ein Modell,
+ein Thema und ein Messtag. Keine Liveprüfung von Java. Die drei
+kritischen Risiken sind kontrollierte Gegenproben. Im Browser trat
+keine der drei Fehlwirkungen ein.
+
+Aus `git archive 9c4ed01` ohne Netzwerk 70 Python-Tests, davon 64
+bestanden und sechs erwartete Fehler. Im Kontrolllauf wurden nur
+die sechs `expectedFailure`-Markierungen beim Einlesen entfernt.
+Genau diese sechs Tests schlugen fehl. 51 Node-Tests, Compose-Prüfung
+und Produktionsbuild bestanden, drei Webpack-Warnungen.
